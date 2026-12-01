@@ -1,0 +1,84 @@
+[
+  {
+    "specversion": "1.0",
+    "id": "edge-1",
+    "time": "2026-11-26T16:41:02.3398508+01:00",
+    "type": "basisregisters.address.update.v1",
+    "source": "https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/adressen",
+    "datacontenttype": "application/json",
+    "dataschema": "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json",
+    "basisregisterseventtype": "AddressPositionWasCorrectedV2",
+    "basisregisterscausationid": "0da6bfdc-fe08-5cc7-b850-7be3299b24e3",
+    "subject": "https://data.vlaanderen.be/id/adres/200357",
+    "data": {
+      "objectId": "200357",
+      "naamruimte": "https://data.vlaanderen.be/id/adres",
+      "versieId": "2026-11-26T16:41:02+01:00",
+      "nisCodes": [
+        "23100"
+      ],
+      "attributen": [
+        {
+          "naam": "busnummer",
+          "oudeWaarde": "A",
+          "nieuweWaarde": null
+        }
+      ]
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "edge-2",
+    "time": "2026-11-26T16:41:02.3398508+01:00",
+    "type": "basisregisters.address.update.v1",
+    "source": "https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/adressen",
+    "datacontenttype": "application/json",
+    "dataschema": "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2099-01-01/onbekend.json",
+    "basisregisterseventtype": "AddressPositionWasCorrectedV2",
+    "basisregisterscausationid": "0da6bfdc-fe08-5cc7-b850-7be3299b24e3",
+    "subject": "https://data.vlaanderen.be/id/adres/200357",
+    "data": {
+      "objectId": "200357",
+      "naamruimte": "https://data.vlaanderen.be/id/adres",
+      "versieId": "2026-11-26T16:41:02+01:00",
+      "nisCodes": [
+        "23100"
+      ],
+      "attributen": [
+        {
+          "naam": "positie.methode",
+          "oudeWaarde": "https://data.vlaanderen.be/id/concept/geometriemethode/afgeleidVanObject",
+          "nieuweWaarde": "https://data.vlaanderen.be/id/concept/geometriemethode/aangeduidDoorBeheerder"
+        },
+        {
+          "naam": "positie.specificatie",
+          "oudeWaarde": "https://data.vlaanderen.be/id/concept/geometriespecificatie/gebouweenheid",
+          "nieuweWaarde": "https://data.vlaanderen.be/id/concept/geometriespecificatie/ingang"
+        },
+        {
+          "naam": "positie.geometrie",
+          "oudeWaarde": [
+            {
+              "@type": "Punt",
+              "gml": "<gml:Point srsName=\"http://www.opengis.net/def/crs/EPSG/0/31370\" xmlns:gml=\"http://www.opengis.net/gml/3.2\"><gml:pos>146959.82 163136.09</gml:pos></gml:Point>"
+            },
+            {
+              "@type": "Punt",
+              "gml": "<gml:Point srsName=\"http://www.opengis.net/def/crs/EPSG/0/3812\" xmlns:gml=\"http://www.opengis.net/gml/3.2\"><gml:pos>646960.39 663136.32</gml:pos></gml:Point>"
+            }
+          ],
+          "nieuweWaarde": [
+            {
+              "@type": "Punt",
+              "gml": "<gml:Point srsName=\"http://www.opengis.net/def/crs/EPSG/0/31370\" xmlns:gml=\"http://www.opengis.net/gml/3.2\"><gml:pos>146960.82 163136.09</gml:pos></gml:Point>"
+            },
+            {
+              "@type": "Punt",
+              "gml": "<gml:Point srsName=\"http://www.opengis.net/def/crs/EPSG/0/3812\" xmlns:gml=\"http://www.opengis.net/gml/3.2\"><gml:pos>646961.39 663136.32</gml:pos></gml:Point>"
+            }
+          ]
+        }
+      ]
+    }
+  }
+]
