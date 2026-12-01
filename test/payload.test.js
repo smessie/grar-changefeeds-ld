@@ -114,3 +114,36 @@ test('a remote @context in data is refused without network access', async () => 
   const evil = { ...byId(events, '5920028'), data: { '@context': 'https://example.org/evil.jsonld', objectId: '1' } };
   await assert.rejects(payloadToQuads(evil), /refusing to fetch https:\/\/example\.org\/evil\.jsonld/);
 });
+
+test('empty list is absent in RDF (limitation): oudeWaarde kept, nieuweWaarde gone, nothing dropped', async () => {
+  const ev = structuredClone(byId(events, '5920031'));
+  ev.data.attributen = [{ naam: 'positie.geometrie', oudeWaarde: [{ '@type': 'Punt', gml: '<gml:Point/>' }], nieuweWaarde: [] }];
+  const res = await payloadToQuads(ev);
+  const a = attr(res, 'positie.geometrie');
+  assert.strictEqual(withP(a, CF + 'oudeWaarde').length, 1);
+  assert.strictEqual(withP(a, CF + 'nieuweWaarde').length, 0);
+  assert.deepStrictEqual(res.dropped, []);
+});
+
+test('unmapped @type values are reported as @type:<value>; mapped and absolute ones are not', async () => {
+  const ev = structuredClone(byId(events, '5920031'));
+  ev.data.attributen = [
+    { naam: 'positie.geometrie', nieuweWaarde: [{ '@type': 'Lijn', gml: 'x' }, { '@type': 'Punt', gml: 'y' }, { '@type': 'http://example.org/T', gml: 'z' }] },
+  ];
+  const res = await payloadToQuads(ev);
+  assert.deepStrictEqual(res.dropped, ['@type:Lijn']);
+});
+
+test('compact-IRI keys with a prefix defined in the context are not dropped', async () => {
+  const ev = structuredClone(byId(events, '5920031'));
+  ev.data['cf:foo'] = 'x';
+  ev.data['nope:foo'] = 'y';
+  const res = await payloadToQuads(ev);
+  assert.deepStrictEqual(res.dropped, ['nope:foo']);
+});
+
+test('inline @context in data cannot redefine protected payload terms', async () => {
+  const ev = structuredClone(byId(events, '5920031'));
+  ev.data['@context'] = { naam: 'http://evil/naam' };
+  await assert.rejects(payloadToQuads(ev), /protected/i);
+});

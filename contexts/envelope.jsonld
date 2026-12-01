@@ -1,5 +1,7 @@
 {
   "@context": {
+    "@version": 1.1,
+    "@protected": true,
     "CloudEvent": "https://w3id.org/cloudevents#CloudEvent",
     "DateTime": "http://www.w3.org/2001/XMLSchema#dateTime",
     "String": "http://www.w3.org/2001/XMLSchema#string",

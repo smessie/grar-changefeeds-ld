@@ -38,17 +38,30 @@ export const PAYLOAD_CONTEXTS = {
 
 const ctxCache = new Map();
 
-// Collects plain key names (at any depth) that have no term in the context.
-// JSON-LD keywords never count; a key with a null value is a known term, not dropped.
+// A key is known when it is a context term or a compact IRI whose prefix is a context term.
+const knownKey = (k, terms) => terms.has(k) || (k.includes(':') && terms.has(k.split(':')[0]));
+const ABSOLUTE_IRI = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+
+// Collects key names (at any depth) that have no term in the context, and unmapped
+// "@type" values as "@type:<value>" (neither a term nor an absolute IRI).
+// Other JSON-LD keywords never count; a key with a null value is a known term, not dropped.
 function droppedKeys(value, terms, out = new Set()) {
   if (Array.isArray(value)) value.forEach((v) => droppedKeys(v, terms, out));
   else if (value && typeof value === 'object') {
     for (const [k, v] of Object.entries(value)) {
-      if (!k.startsWith('@') && !terms.has(k)) out.add(k);
+      if (k === '@type') {
+        for (const t of [v].flat()) if (typeof t === 'string' && !terms.has(t) && !ABSOLUTE_IRI.test(t)) out.add(`@type:${t}`);
+      } else if (!k.startsWith('@') && !knownKey(k, terms)) out.add(k);
       droppedKeys(v, terms, out);
     }
   }
   return out;
+}
+
+// Top-level event keys (other than "data", which has its own context) with no envelope term.
+export function envelopeDropped(event, envelopeCtx) {
+  const terms = new Set(Object.keys(envelopeCtx['@context'] ?? envelopeCtx));
+  return Object.keys(event).filter((k) => k !== 'data' && !k.startsWith('@') && !knownKey(k, terms));
 }
 
 // Applies the payload context chosen by event.dataschema to event.data.

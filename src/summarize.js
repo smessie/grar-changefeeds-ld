@@ -1,5 +1,5 @@
 import { Writer } from 'n3';
-import { envelopeToQuads, payloadToQuads, loadJson } from './rdf.js';
+import { envelopeToQuads, envelopeDropped, payloadToQuads, loadJson } from './rdf.js';
 
 const PREFIXES = {
   ce: 'https://w3id.org/cloudevents#',
@@ -34,6 +34,7 @@ export async function summarize(events) {
   const counts = {};
   const noContext = [];
   const dropped = new Set();
+  const envDropped = new Set();
   const errors = [];
   let turtle = HEADER;
   for (const [i, event] of events.entries()) {
@@ -44,6 +45,7 @@ export async function summarize(events) {
       counts[kind] = (counts[kind] ?? 0) + 1;
       if (payload.context === null) noContext.push(event.id);
       payload.dropped.forEach((k) => dropped.add(k));
+      envelopeDropped(event, envelopeCtx).forEach((k) => envDropped.add(k));
       turtle += `\n# ce:id ${oneLine(event.id)} — ${oneLine(kind)} — ${oneLine(event.basisregisterseventtype)}\n`;
       turtle += toTurtle(envelope);
       if (payload.quads.length) turtle += '\n' + toTurtle(payload.quads);
@@ -51,5 +53,5 @@ export async function summarize(events) {
       errors.push({ id: event?.id, message: e.message });
     }
   }
-  return { counts, noContext, dropped: [...dropped].sort(), errors, turtle };
+  return { counts, noContext, dropped: [...dropped].sort(), envelopeDropped: [...envDropped].sort(), errors, turtle };
 }

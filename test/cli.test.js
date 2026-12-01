@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
+import { createServer } from 'node:http';
 import { Parser } from 'n3';
 import { loadJson } from '../src/rdf.js';
 import { summarize } from '../src/summarize.js';
@@ -69,4 +70,44 @@ test('control characters in event values cannot inject Turtle via the comment li
   const quads = new Parser({ format: 'Turtle' }).parse(r.turtle);
   assert.ok(!quads.some((q) => q.subject.value === 'http://evil'));
   assert.match(r.turtle, /^# ce:id x <http:\/\/evil> <http:\/\/evil> <http:\/\/evil> \. — /m);
+});
+
+test('fetchPage never follows redirects (the API key must not leave the origin)', async () => {
+  const DUMMY = 'dummy-key-for-redirect-test';
+  let hits = 0;
+  const target = createServer((req, res) => { hits++; res.end('[]'); });
+  await new Promise((r) => target.listen(0, '127.0.0.1', r));
+  const origin = createServer((req, res) => {
+    res.writeHead(302, { location: `http://127.0.0.1:${target.address().port}/` });
+    res.end();
+  });
+  await new Promise((r) => origin.listen(0, '127.0.0.1', r));
+  const saved = process.env.GRAR_API_KEY;
+  process.env.GRAR_API_KEY = DUMMY;
+  try {
+    await assert.rejects(
+      fetchPage('adressen', 1, `http://127.0.0.1:${origin.address().port}/`),
+      (e) => !String(e.message).includes(DUMMY),
+    );
+    assert.strictEqual(hits, 0);
+  } finally {
+    if (saved !== undefined) process.env.GRAR_API_KEY = saved; else delete process.env.GRAR_API_KEY;
+    origin.close();
+    target.close();
+  }
+});
+
+test('envelope keys without a term are reported in envelopeDropped', async () => {
+  const r = await summarize([{ ...events[1], foo: 'bar', foo2: 1 }, { ...events[2], foo: 'baz' }]);
+  assert.deepStrictEqual(r.envelopeDropped, ['foo', 'foo2']);
+  assert.deepStrictEqual((await summarize(events)).envelopeDropped, []);
+});
+
+test('inline @context cannot redefine protected envelope terms', async () => {
+  const evil = { ...events[1], id: 'evil2', '@context': { data: 'http://evil/data' } };
+  const r = await summarize([evil]);
+  assert.strictEqual(r.errors.length, 1);
+  assert.strictEqual(r.errors[0].id, 'evil2');
+  assert.ok(!r.turtle.includes('http://evil/data'));
+  assert.deepStrictEqual(r.counts, {});
 });

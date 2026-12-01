@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
+import { fileURLToPath } from 'node:url';
 import { envelopeToQuads, loadJson } from '../src/rdf.js';
 
 const CE = 'https://w3id.org/cloudevents#';
 const CF = 'https://implementatie.data.vlaanderen.be/ns/basisregisters/changefeeds#';
 const RDF_JSON = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON';
 
-const events = loadJson('fixtures/adres-events.json');
-const ctx = loadJson('contexts/envelope.jsonld');
+const events = loadJson(fileURLToPath(new URL('../fixtures/adres-events.json', import.meta.url)));
+const ctx = loadJson(fileURLToPath(new URL('../contexts/envelope.jsonld', import.meta.url)));
 const create = events.find((e) => e.id === '5920028');
 const quads = await envelopeToQuads(create, ctx);
 const find = (p) => quads.filter((q) => q.predicate.value === p);
@@ -29,7 +30,15 @@ test('ce:data is an rdf:JSON literal holding the untouched payload', () => {
   assert.strictEqual(JSON.parse(q.object.value).objectId, '31321111');
 });
 
-test('no payload leaks into cf: predicates', () => {
-  const cf = quads.map((q) => q.predicate.value).filter((p) => p.startsWith(CF));
+test('envelope predicates are ce:* plus exactly the two cf: extension attributes', () => {
+  const preds = new Set(quads.map((q) => q.predicate.value));
+  const cf = [...preds].filter((p) => p.startsWith(CF));
   assert.deepStrictEqual(new Set(cf), new Set([CF + 'basisregisterseventtype', CF + 'basisregisterscausationid']));
+  const rest = [...preds].filter((p) => !p.startsWith(CF));
+  assert.ok(rest.every((p) => p.startsWith(CE)), `unexpected predicates: ${rest.filter((p) => !p.startsWith(CE))}`);
+});
+
+test('inline @context cannot redefine protected envelope terms', async () => {
+  const evil = { ...create, '@context': { data: 'http://evil/data' } };
+  await assert.rejects(envelopeToQuads(evil, ctx), /protected/i);
 });
