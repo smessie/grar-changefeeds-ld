@@ -20,8 +20,13 @@ if (first === '--file' && rest[0]) {
   console.log(JSON.stringify(await convert(loadJson(rest[0]), name), null, 2));
 } else if (first === 'adressen' && rest.length) {
   for (const pagina of rest) {
-    const summary = await convert(await fetchPage('adressen', pagina), `adressen-${pagina}`);
-    console.log(JSON.stringify({ pagina, ...summary }, null, 2));
+    try {
+      const summary = await convert(await fetchPage('adressen', pagina), `adressen-${pagina}`);
+      console.log(JSON.stringify({ pagina, ...summary }, null, 2));
+    } catch (e) {
+      console.error(`pagina ${pagina}: ${e.message}`);
+      process.exitCode = 1;
+    }
   }
 } else {
   console.error(USAGE);

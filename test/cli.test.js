@@ -62,3 +62,11 @@ test('fetchPage throws a clear error when GRAR_API_KEY is unset', async () => {
     if (saved !== undefined) process.env.GRAR_API_KEY = saved;
   }
 });
+
+test('control characters in event values cannot inject Turtle via the comment line', async () => {
+  const bad = { ...events[1], id: 'x\n<http://evil> <http://evil> <http://evil> .', type: 'basisregisters.address.cre\rate.v1', basisregisterseventtype: 'a b' };
+  const r = await summarize([bad]);
+  const quads = new Parser({ format: 'Turtle' }).parse(r.turtle);
+  assert.ok(!quads.some((q) => q.subject.value === 'http://evil'));
+  assert.match(r.turtle, /^# ce:id x <http:\/\/evil> <http:\/\/evil> <http:\/\/evil> \. — /m);
+});

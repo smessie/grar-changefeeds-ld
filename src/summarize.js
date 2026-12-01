@@ -14,6 +14,9 @@ const HEADER = Object.entries(PREFIXES).map(([p, i]) => `@prefix ${p}: <${i}> .\
 
 const envelopeCtx = loadJson(new URL('../contexts/envelope.jsonld', import.meta.url));
 
+// Untrusted values go into a Turtle comment: strip anything that could end the line.
+const oneLine = (v) => String(v).replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ');
+
 // Third segment of "basisregisters.address.create.v1" -> "create".
 const kindOf = (type) => String(type).split('.')[2] ?? String(type);
 
@@ -41,7 +44,7 @@ export async function summarize(events) {
       counts[kind] = (counts[kind] ?? 0) + 1;
       if (payload.context === null) noContext.push(event.id);
       payload.dropped.forEach((k) => dropped.add(k));
-      turtle += `\n# ce:id ${event.id} — ${kind} — ${event.basisregisterseventtype}\n`;
+      turtle += `\n# ce:id ${oneLine(event.id)} — ${oneLine(kind)} — ${oneLine(event.basisregisterseventtype)}\n`;
       turtle += toTurtle(envelope);
       if (payload.quads.length) turtle += '\n' + toTurtle(payload.quads);
     } catch (e) {
