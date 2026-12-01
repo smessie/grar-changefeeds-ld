@@ -1,0 +1,64 @@
+import { test } from 'node:test';
+import assert from 'node:assert';
+import { Parser } from 'n3';
+import { loadJson } from '../src/rdf.js';
+import { summarize } from '../src/summarize.js';
+import { fetchPage } from '../src/fetch-page.js';
+
+const load = (f) => loadJson(new URL(`../fixtures/${f}`, import.meta.url));
+const events = load('adres-events.json');
+const result = await summarize(events);
+
+test('counts per event kind, nothing dropped, no errors', () => {
+  assert.deepStrictEqual(result.counts, { create: 1, update: 1, delete: 1 });
+  assert.deepStrictEqual(result.dropped, []);
+  assert.deepStrictEqual(result.noContext, []);
+  assert.deepStrictEqual(result.errors, []);
+});
+
+test('turtle has a comment line per event and parses', () => {
+  assert.match(result.turtle, /^# ce:id 5920028 — create — AddressWasProposedV2$/m);
+  assert.match(result.turtle, /^# ce:id 5920004 — delete — AddressWasRemovedBecauseStreetNameWasRemoved$/m);
+  const quads = new Parser({ format: 'Turtle' }).parse(result.turtle);
+  assert.ok(quads.length > 0);
+});
+
+test('blank nodes never collide between envelope/payload or across events', async () => {
+  const bnodeCount = async (list) => {
+    const quads = new Parser({ format: 'Turtle' }).parse((await summarize(list)).turtle);
+    return new Set(quads.flatMap((q) => [q.subject, q.object]).filter((t) => t.termType === 'BlankNode').map((t) => t.value)).size;
+  };
+  const one = await bnodeCount([events[1]]);
+  assert.ok(one > 1);
+  assert.strictEqual(await bnodeCount([events[1], events[1]]), one * 2);
+  // Envelope and payload of one event use disjoint label namespaces.
+  const labels = (await summarize([events[1]])).turtle.match(/_:\w+/g);
+  const env = new Set(labels.filter((l) => l.includes('env_')));
+  const pay = new Set(labels.filter((l) => l.includes('pay_')));
+  assert.ok(env.size > 0 && pay.size > 0);
+  assert.ok([...env].every((l) => !pay.has(l)));
+});
+
+test('unknown dataschema is reported in noContext', async () => {
+  const r = await summarize(load('adres-edge.json'));
+  assert.deepStrictEqual(r.noContext, ['edge-2']);
+});
+
+test('a remote @context in an event is an error, other events continue', async () => {
+  const evil = { ...events[1], id: 'evil', data: { ...events[1].data, '@context': 'https://example.org/evil.jsonld' } };
+  const r = await summarize([evil, events[2]]);
+  assert.strictEqual(r.errors.length, 1);
+  assert.strictEqual(r.errors[0].id, 'evil');
+  assert.match(r.errors[0].message, /refusing to fetch https:\/\/example\.org\/evil\.jsonld/);
+  assert.deepStrictEqual(r.counts, { update: 1 });
+});
+
+test('fetchPage throws a clear error when GRAR_API_KEY is unset', async () => {
+  const saved = process.env.GRAR_API_KEY;
+  delete process.env.GRAR_API_KEY;
+  try {
+    await assert.rejects(fetchPage('adressen', 1), /GRAR_API_KEY/);
+  } finally {
+    if (saved !== undefined) process.env.GRAR_API_KEY = saved;
+  }
+});

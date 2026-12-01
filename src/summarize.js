@@ -1,0 +1,52 @@
+import { Writer } from 'n3';
+import { envelopeToQuads, payloadToQuads, loadJson } from './rdf.js';
+
+const PREFIXES = {
+  ce: 'https://w3id.org/cloudevents#',
+  cf: 'https://implementatie.data.vlaanderen.be/ns/basisregisters/changefeeds#',
+  generiek: 'https://data.vlaanderen.be/ns/generiek#',
+  geo: 'http://www.opengis.net/ont/geosparql#',
+  sf: 'http://www.opengis.net/ont/sf#',
+  xsd: 'http://www.w3.org/2001/XMLSchema#',
+  rdf: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
+};
+const HEADER = Object.entries(PREFIXES).map(([p, i]) => `@prefix ${p}: <${i}> .\n`).join('');
+
+const envelopeCtx = loadJson(new URL('../contexts/envelope.jsonld', import.meta.url));
+
+// Third segment of "basisregisters.address.create.v1" -> "create".
+const kindOf = (type) => String(type).split('.')[2] ?? String(type);
+
+function toTurtle(quads) {
+  let out = '';
+  const writer = new Writer({ prefixes: PREFIXES });
+  writer.addQuads(quads);
+  writer.end((_, r) => { out = r; });
+  return out.replace(/^@prefix .*\n/gm, '').replace(/^\n+/, '');
+}
+
+// Converts events to Turtle and reports what the contexts did and did not cover.
+// A failing event is recorded in `errors` and does not stop the rest.
+export async function summarize(events) {
+  const counts = {};
+  const noContext = [];
+  const dropped = new Set();
+  const errors = [];
+  let turtle = HEADER;
+  for (const [i, event] of events.entries()) {
+    try {
+      const envelope = await envelopeToQuads(event, envelopeCtx, { blankNodePrefix: `e${i}env_` });
+      const payload = await payloadToQuads(event, { blankNodePrefix: `e${i}pay_` });
+      const kind = kindOf(event.type);
+      counts[kind] = (counts[kind] ?? 0) + 1;
+      if (payload.context === null) noContext.push(event.id);
+      payload.dropped.forEach((k) => dropped.add(k));
+      turtle += `\n# ce:id ${event.id} — ${kind} — ${event.basisregisterseventtype}\n`;
+      turtle += toTurtle(envelope);
+      if (payload.quads.length) turtle += '\n' + toTurtle(payload.quads);
+    } catch (e) {
+      errors.push({ id: event?.id, message: e.message });
+    }
+  }
+  return { counts, noContext, dropped: [...dropped].sort(), errors, turtle };
+}

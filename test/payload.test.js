@@ -109,3 +109,8 @@ test('unknown dataschema yields no context and no quads', () => {
   assert.strictEqual(unknown.quads.length, 0);
   assert.deepStrictEqual(unknown.dropped, []);
 });
+
+test('a remote @context in data is refused without network access', async () => {
+  const evil = { ...byId(events, '5920028'), data: { '@context': 'https://example.org/evil.jsonld', objectId: '1' } };
+  await assert.rejects(payloadToQuads(evil), /refusing to fetch https:\/\/example\.org\/evil\.jsonld/);
+});
