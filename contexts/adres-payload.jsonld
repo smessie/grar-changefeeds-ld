@@ -1,0 +1,19 @@
+{
+  "@context": {
+    "generiek": "https://data.vlaanderen.be/ns/generiek#",
+    "cf": "https://implementatie.data.vlaanderen.be/ns/basisregisters/changefeeds#",
+    "geo": "http://www.opengis.net/ont/geosparql#",
+    "sf": "http://www.opengis.net/ont/sf#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#",
+    "objectId": "generiek:lokaleIdentificator",
+    "naamruimte": { "@id": "generiek:naamruimte", "@type": "xsd:anyURI" },
+    "versieId": "generiek:versieIdentificator",
+    "nisCodes": { "@id": "cf:nisCodes", "@container": "@set" },
+    "attributen": { "@id": "cf:attributen", "@container": "@set" },
+    "naam": "cf:naam",
+    "oudeWaarde": "cf:oudeWaarde",
+    "nieuweWaarde": "cf:nieuweWaarde",
+    "gml": { "@id": "geo:asGML", "@type": "geo:gmlLiteral" },
+    "Punt": "sf:Point"
+  }
+}
