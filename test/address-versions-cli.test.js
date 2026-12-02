@@ -1,0 +1,43 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Parser } from 'n3';
+
+const run = (args) =>
+  spawnSync(
+    process.execPath,
+    ['--disable-warning=ExperimentalWarning', 'src/address-versions.js', ...args],
+    { encoding: 'utf8', env: { ...process.env, GRAR_API_KEY: '' } },
+  );
+
+const input = 'fixtures/staging-adres-200357-history.json';
+
+test('file input writes members and a summary', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'av-cli-'));
+  const res = run(['--file', input, '--db', join(dir, 'b.sqlite'), '--out', dir]);
+  assert.equal(res.status, 0, res.stderr);
+  const summary = JSON.parse(res.stdout);
+  assert.equal(summary.members, 31);
+  assert.deepEqual(summary.reports, {});
+  const ttl = readdirSync(dir).filter((f) => f.endsWith('.ttl'));
+  assert.equal(ttl.length, 1);
+  assert.ok(new Parser().parse(readFileSync(join(dir, ttl[0]), 'utf8')).length > 0);
+});
+
+test('second run resumes', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'av-cli-'));
+  const args = ['--file', input, '--db', join(dir, 'b.sqlite'), '--out', dir];
+  assert.equal(run(args).status, 0);
+  const summary = JSON.parse(run(args).stdout);
+  assert.equal(summary.alreadyProcessed, 31);
+  assert.equal(summary.members, 0);
+});
+
+test('no input shows usage', () => {
+  const res = run([]);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /Usage/);
+});

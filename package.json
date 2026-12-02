@@ -5,7 +5,8 @@
   "license": "EUPL-1.2",
   "type": "module",
   "scripts": {
-    "test": "node --disable-warning=ExperimentalWarning --test"
+    "test": "node --disable-warning=ExperimentalWarning --test",
+    "address-versions": "node --disable-warning=ExperimentalWarning src/address-versions.js"
   },
   "dependencies": {
     "jsonld": "^9.0.0",

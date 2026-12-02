@@ -120,12 +120,74 @@ The harness behaves the way we recommend for any consumer of the feed:
 - It refuses HTTP redirects, so the API key is never forwarded to another host.
 - It reports fields that would otherwise disappear silently.
 
+## Address versions
+
+The change events say what changed, not what the address looked like afterwards.
+`src/address-versions.js` replays the events (the project calls this "feed B") and writes one full version of the address
+per change, as an [LDES](https://semiceu.github.io/LinkedDataEventStreams/) member in Turtle.
+
+- Each member is one versioned PURI: `https://data.vlaanderen.be/id/adres/{objectId}/{versieId}`.
+- It links to the base PURI `https://data.vlaanderen.be/id/adres/{objectId}` with `dcterms:isVersionOf`.
+- It carries the full address state after that event, mapped to the OSLO address vocabulary.
+- A delete event produces a tombstone: a member of type `as:Tombstone`.
+- The stream description says `ldes:versionDeleteObject as:Tombstone`.
+
+The stream IRI `https://data.vlaanderen.be/id/ldes/adresversies` and the versioned-PURI format are proposals,
+to be confirmed with Digitaal Vlaanderen.
+
+Events are applied in ascending `ce:id`. State and processed ids are kept in a SQLite file (`--db`),
+so a run resumes where the previous one stopped and an already processed event is skipped.
+
+Pick one or more input modes:
+
+```bash
+npm run address-versions -- --file fixtures/staging-adres-200357-history.json
+```
+
+```bash
+GRAR_API_KEY=<your key> npm run address-versions -- --pages 59190
+```
+
+```bash
+GRAR_API_KEY=<your key> npm run address-versions -- --address 200357
+```
+
+`--file` reads local JSON arrays of events, `--pages` fetches pages of the address feed, and `--address`
+fetches the full history of one address (it is reported when that history does not start with a create).
+
+Options:
+- `--db <path>`: the SQLite state file, default `out/address-versions.sqlite`.
+- `--out <dir>`: the output directory, default `out`. Both are created when missing.
+- `--bootstrap`: when an event concerns an address without stored state, fetch its history first (needs `GRAR_API_KEY`).
+- `--all`: write all stored members to `address-versions-all.ttl`, instead of only this run's members to `address-versions-<run>.ttl`.
+- `--verify <objectId>...`: after processing, compare the stored state with the register's address detail
+  and list the differences per address (`"no state"` when the address is unknown).
+
+The command prints a JSON summary: the run number, event counts, the number of members written, the reports per kind,
+the first 20 report details and the output path. A page or address that cannot be fetched is printed to stderr,
+the run continues and the exit code is 1.
+
+Reports are kept per run. The kinds are:
+- `create-on-existing`: a create on a live address; the state is replaced.
+- `oudeWaarde-mismatch`: the old value in an update differs from the stored state.
+- `update-after-delete`, `delete-after-delete`: an event on a deleted address.
+- `unknown-object`: an update or delete on an address without state.
+- `transform-skipped`: transform events are not applied.
+- `unsupported-object`: an event type that is not an address event.
+- `versieId-collision`: two events produce the same versioned PURI.
+- `invalid-id`: an event with a missing or malformed id, `objectId` or `versieId`.
+- `history-not-starting-with-create`: the first event of a history is not a create.
+- `backfill-failed`: the history for `--bootstrap` could not be loaded.
+- `unmapped-attribute`: an attribute without an OSLO mapping.
+
 ## Layout
 
 ```
 contexts/   envelope.jsonld, adres-payload.jsonld
 src/        rdf.js (JSON-LD → quads), discover.js (finding the payload context), simulate.js (discovery demos),
-            fetch-page.js, summarize.js (Turtle + summary), cli.js
+            fetch-page.js, summarize.js (Turtle + summary), cli.js,
+            address-versions.js (address versions CLI)
+src/address-versions/   state store (SQLite), event rules, members, Turtle export, verification
 test/       node:test suites for envelope, payload, discovery and CLI
 fixtures/   real staging events (address feed), synthetic edge cases, and a copy of GRAR's address schema
 ```
