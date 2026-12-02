@@ -4,6 +4,7 @@ import { applyEvent, eventKind, REPORT } from './rules.js';
 import { unmappedAttributes } from './member.js';
 
 const ID_PATTERN = /^\d+$/;
+const VERSIE_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?([+-]\d{2}:\d{2}|Z)$/;
 
 function invalidDetail(event) {
   if (typeof event?.id !== 'string' || !ID_PATTERN.test(event.id)) {
@@ -12,6 +13,12 @@ function invalidDetail(event) {
   if (!event.data) return 'event has no data';
   if (!event.data.objectId) return 'event has no data.objectId';
   if (!event.data.versieId) return 'event has no data.versieId';
+  if (typeof event.data.objectId !== 'string' || !ID_PATTERN.test(event.data.objectId)) {
+    return `data.objectId ${JSON.stringify(event.data.objectId)} is not numeric`;
+  }
+  if (typeof event.data.versieId !== 'string' || !VERSIE_PATTERN.test(event.data.versieId)) {
+    return `data.versieId ${JSON.stringify(event.data.versieId)} is not an ISO-8601 date-time with offset`;
+  }
   return null;
 }
 

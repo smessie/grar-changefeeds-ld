@@ -45,7 +45,8 @@ export const unmappedAttributes = (attrs) =>
 const nn = (iri) => namedNode(iri);
 const str = (v) => literal(v, nn(P.xsd + 'string'));
 const dateTime = (v) => literal(v, nn(P.xsd + 'dateTime'));
-const isIri = (v) => typeof v === 'string' && v !== '';
+const SAFE_IRI = /^https?:\/\/[^<>"{}|^`\\\x00-\x20]+$/;
+const isIri = (v) => typeof v === 'string' && SAFE_IRI.test(v);
 const asList = (v) => (Array.isArray(v) ? v : [v]);
 
 export function memberQuads(record) {

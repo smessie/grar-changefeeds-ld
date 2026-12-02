@@ -84,3 +84,10 @@ test('unexpected value types are skipped, not thrown', () => {
 test('unmappedAttributes', () => {
   assert.deepEqual(unmappedAttributes({ huisnummer: '1', foo: 2 }), ['foo']);
 });
+
+test('unsafe or non-http IRI values are skipped', () => {
+  for (const status of ['https://e.x/a> <b', 'javascript:x']) {
+    const m = { ...lastMember(), attrs: { status } };
+    assert.ok(!has(memberQuads(m), m.puri, PREFIXES.adres + 'Adres.status'));
+  }
+});

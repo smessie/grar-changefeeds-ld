@@ -90,10 +90,11 @@ test('history not starting with a create is reported', async () => {
   assert.ok(store.reports(runId).some((r) => r.kind === 'history-not-starting-with-create'));
 });
 
+const SAME = '2024-02-02T00:00:00+01:00';
 test('versieId collision', async () => {
-  const { store, runId } = await run([history[0], update(2, 'same'), update(3, 'same')].map((e, i) =>
+  const { store, runId } = await run([history[0], update(2, SAME), update(3, SAME)].map((e, i) =>
     i === 0 ? { ...e, id: '1', data: { ...e.data, objectId: '9' } } : e));
-  const rows = [...store.members({ all: true })].filter((m) => m.versieId === 'same');
+  const rows = [...store.members({ all: true })].filter((m) => m.versieId === SAME);
   assert.strictEqual(rows.length, 1);
   assert.strictEqual(rows[0].ceId, '3');
   const collisions = store.reports(runId).filter((r) => r.kind === 'versieId-collision');
@@ -113,4 +114,18 @@ test('events without data.objectId or versieId are invalid', async () => {
   const bad = [{ id: '5', type: 'basisregisters.address.update.v1' }, { id: '6', data: { objectId: '1' } }];
   const { store, runId } = await run(bad);
   assert.deepStrictEqual(store.reports(runId).map((r) => r.kind), ['invalid-id', 'invalid-id']);
+});
+
+test('unsafe objectId or versieId are invalid and not applied', async () => {
+  const bad = [
+    update(7, '2024-01-01T00:00:00Z', '1>x'),
+    update(8, 'x y'),
+  ];
+  const { store, runId, result } = await run(bad);
+  const reports = store.reports(runId);
+  assert.deepStrictEqual(reports.map((r) => r.kind), ['invalid-id', 'invalid-id']);
+  assert.match(reports[0].detail, /objectId/);
+  assert.match(reports[1].detail, /versieId/);
+  assert.strictEqual(result.applied, 0);
+  assert.strictEqual([...store.members({ all: true })].length, 0);
 });
