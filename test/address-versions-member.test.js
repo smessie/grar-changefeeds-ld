@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { applyEvent } from '../src/address-versions/rules.js';
 import {
-  PREFIXES, STREAM_IRI, TOMBSTONE_CLASS, memberQuads, streamQuads, unmappedAttributes,
+  PREFIXES, STREAM_IRI, TOMBSTONE_CLASS, droppedValues, memberQuads, streamQuads, unmappedAttributes,
 } from '../src/address-versions/member.js';
 
 const history = JSON.parse(
@@ -90,4 +90,26 @@ test('unsafe or non-http IRI values are skipped', () => {
     const m = { ...lastMember(), attrs: { status } };
     assert.ok(!has(memberQuads(m), m.puri, PREFIXES.adres + 'Adres.status'));
   }
+});
+
+test('droppedValues names mapped attributes whose value would not be written', () => {
+  assert.deepEqual(droppedValues(lastMember().attrs), []);
+  assert.deepEqual(
+    droppedValues({
+      huisnummer: 5,
+      busnummer: 'A',
+      status: 'javascript:x',
+      heeftStraatnaam: ['https://e.x/1', 'https://e.x/a> <b'],
+      officieelToegekend: 'x',
+      'positie.methode': 'https://e.x/m',
+      'positie.geometrie': [{ '@type': 'Punt', gml: '<x/>' }, 'nope'],
+      foo: 1,
+    }),
+    ['huisnummer', 'status', 'heeftStraatnaam', 'officieelToegekend', 'positie.geometrie'],
+  );
+});
+
+test('memberQuads refuses an unsafe subject or a non-numeric objectId', () => {
+  assert.throws(() => memberQuads({ ...lastMember(), puri: 'https://e.x/a> <b' }), /IRI/);
+  assert.throws(() => memberQuads({ ...lastMember(), objectId: '1/x' }), /objectId/);
 });

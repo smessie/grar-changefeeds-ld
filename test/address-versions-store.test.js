@@ -3,6 +3,7 @@ import assert from 'node:assert';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { openStore } from '../src/address-versions/store.js';
 
 const rec = (ceId, puri = `https://data.vlaanderen.be/id/adres/1/${ceId}`) => ({
@@ -91,6 +92,35 @@ test('persists across reopen', () => {
     const two = openStore(path);
     assert.deepStrictEqual(two.getState('1'), s);
     two.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the last applied ce:id is kept with the state', () => {
+  const store = openStore();
+  const s = { attrs: {}, deleted: false, versieId: 'v' };
+  assert.strictEqual(store.lastCeId('1'), null);
+  store.putState('1', s, '42');
+  assert.strictEqual(store.lastCeId('1'), 42);
+  assert.deepStrictEqual(store.getState('1'), s);
+  store.close();
+});
+
+test('a state file without state.ce_id is upgraded on open', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'av-store-'));
+  try {
+    const path = join(dir, 'old.sqlite');
+    const old = new DatabaseSync(path);
+    old.exec(`CREATE TABLE state (object_id TEXT PRIMARY KEY, attrs TEXT NOT NULL,
+      deleted INTEGER NOT NULL, versie_id TEXT NOT NULL);
+      INSERT INTO state VALUES ('1', '{}', 0, 'v');`);
+    old.close();
+    const store = openStore(path);
+    assert.strictEqual(store.lastCeId('1'), null);
+    store.putState('1', { attrs: {}, deleted: false, versieId: 'w' }, '7');
+    assert.strictEqual(store.lastCeId('1'), 7);
+    store.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

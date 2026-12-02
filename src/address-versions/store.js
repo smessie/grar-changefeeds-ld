@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS state (
   object_id TEXT PRIMARY KEY,
   attrs TEXT NOT NULL,
   deleted INTEGER NOT NULL,
-  versie_id TEXT NOT NULL
+  versie_id TEXT NOT NULL,
+  ce_id INTEGER
 );
 CREATE TABLE IF NOT EXISTS member (
   puri TEXT PRIMARY KEY,
@@ -54,16 +55,25 @@ const toMember = (row) => ({
 export function openStore(path = ':memory:') {
   const db = new DatabaseSync(path, { readBigInts: false });
   db.exec(SCHEMA);
+  // State files from before the out-of-order guard lack state.ce_id.
+  if (!db.prepare('PRAGMA table_info(state)').all().some((c) => c.name === 'ce_id')) {
+    db.exec('ALTER TABLE state ADD COLUMN ce_id INTEGER');
+  }
 
   const q = {
     startRun: db.prepare('INSERT INTO runs (started_at) VALUES (?)'),
     isProcessed: db.prepare('SELECT 1 AS x FROM processed WHERE ce_id = ?'),
-    markProcessed: db.prepare('INSERT OR REPLACE INTO processed (ce_id, run_id) VALUES (?, ?)'),
+    markProcessed: db.prepare(
+      `INSERT INTO processed (ce_id, run_id) VALUES (?, ?)
+       ON CONFLICT (ce_id) DO UPDATE SET run_id = excluded.run_id`,
+    ),
     getState: db.prepare('SELECT attrs, deleted, versie_id FROM state WHERE object_id = ?'),
+    lastCeId: db.prepare('SELECT ce_id FROM state WHERE object_id = ?'),
     putState: db.prepare(
-      `INSERT INTO state (object_id, attrs, deleted, versie_id) VALUES (?, ?, ?, ?)
+      `INSERT INTO state (object_id, attrs, deleted, versie_id, ce_id) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT (object_id) DO UPDATE SET
-         attrs = excluded.attrs, deleted = excluded.deleted, versie_id = excluded.versie_id`,
+         attrs = excluded.attrs, deleted = excluded.deleted, versie_id = excluded.versie_id,
+         ce_id = excluded.ce_id`,
     ),
     getMember: db.prepare('SELECT * FROM member WHERE puri = ?'),
     putMember: db.prepare(
@@ -99,8 +109,19 @@ export function openStore(path = ':memory:') {
       if (!row) return null;
       return { attrs: JSON.parse(row.attrs), deleted: row.deleted === 1, versieId: row.versie_id };
     },
-    putState(objectId, state) {
-      q.putState.run(objectId, JSON.stringify(state.attrs), state.deleted ? 1 : 0, state.versieId);
+    // ceId: the event that produced this state (for the out-of-order guard).
+    putState(objectId, state, ceId = null) {
+      q.putState.run(
+        objectId,
+        JSON.stringify(state.attrs),
+        state.deleted ? 1 : 0,
+        state.versieId,
+        ceId === null ? null : Number(ceId),
+      );
+    },
+    lastCeId(objectId) {
+      const row = q.lastCeId.get(objectId);
+      return row?.ce_id == null ? null : Number(row.ce_id);
     },
     putMember(record, runId) {
       const old = q.getMember.get(record.puri);

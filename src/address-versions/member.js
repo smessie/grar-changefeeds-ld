@@ -49,8 +49,33 @@ const SAFE_IRI = /^https?:\/\/[^<>"{}|^`\\\x00-\x20]+$/;
 const isIri = (v) => typeof v === 'string' && SAFE_IRI.test(v);
 const asList = (v) => (Array.isArray(v) ? v : [v]);
 
+// Which values memberQuads can write, per mapping kind. List kinds accept one value or an array.
+const VALID = {
+  string: (v) => typeof v === 'string',
+  iri: isIri,
+  boolean: (v) => typeof v === 'boolean',
+  'position-iri': isIri,
+  geometry: (item) => item?.['@type'] === 'Punt' && typeof item.gml === 'string',
+};
+const LIST_KINDS = new Set(['iri', 'geometry']);
+const values = (kind, value) => (LIST_KINDS.has(kind) ? asList(value) : [value]);
+
+// Names of mapped attributes with a value (or list item) that memberQuads would not write.
+export const droppedValues = (attrs) =>
+  Object.entries(attrs ?? {})
+    .filter(([naam, value]) => {
+      const def = ATTRIBUTES[naam];
+      return def && !values(def.kind, value).every(VALID[def.kind]);
+    })
+    .map(([naam]) => naam);
+
 export function memberQuads(record) {
   const { puri, objectId, versieId, ceId, time, eventType, tombstone, attrs } = record;
+  // Defence in depth: process.js validates these before a member is ever stored.
+  if (!isIri(puri)) throw new Error(`unsafe member IRI ${JSON.stringify(puri)}`);
+  if (typeof objectId !== 'string' || !/^\d+$/.test(objectId)) {
+    throw new Error(`objectId ${JSON.stringify(objectId)} is not numeric`);
+  }
   const s = nn(puri);
   const q = [];
   const add = (subject, predicate, object) => q.push(quad(subject, nn(predicate), object));
@@ -78,25 +103,25 @@ export function memberQuads(record) {
   for (const [naam, value] of Object.entries(attrs ?? {})) {
     const def = ATTRIBUTES[naam];
     if (!def) continue;
+    const valid = values(def.kind, value).filter(VALID[def.kind]);
     switch (def.kind) {
       case 'string':
-        if (typeof value === 'string') add(s, def.predicate, str(value));
+        for (const v of valid) add(s, def.predicate, str(v));
         break;
       case 'iri':
-        for (const v of asList(value)) if (isIri(v)) add(s, def.predicate, nn(v));
+        for (const v of valid) add(s, def.predicate, nn(v));
         break;
       case 'boolean':
-        if (typeof value === 'boolean') add(s, def.predicate, literal(String(value), nn(P.xsd + 'boolean')));
+        for (const v of valid) add(s, def.predicate, literal(String(v), nn(P.xsd + 'boolean')));
         break;
       case 'position-iri':
-        if (isIri(value)) {
+        for (const v of valid) {
           hasPos = true;
-          add(pos, def.predicate, nn(value));
+          add(pos, def.predicate, nn(v));
         }
         break;
       case 'geometry':
-        for (const item of asList(value)) {
-          if (item?.['@type'] !== 'Punt' || typeof item.gml !== 'string') continue;
+        for (const item of valid) {
           const node = blankNode(`b${ceId}_g${g++}`);
           hasPos = true;
           add(pos, def.predicate, node);

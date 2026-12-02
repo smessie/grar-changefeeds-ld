@@ -1,10 +1,11 @@
 // Orchestrator: apply change events in ascending id order, with resume,
 // backfill from history and versieId collision reporting.
 import { applyEvent, eventKind, REPORT } from './rules.js';
-import { unmappedAttributes } from './member.js';
+import { droppedValues, unmappedAttributes } from './member.js';
 
 const ID_PATTERN = /^\d+$/;
-const VERSIE_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?([+-]\d{2}:\d{2}|Z)$/;
+// ISO-8601 date-time with offset, optional fractional seconds (versieId and CloudEvents time).
+const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?([+-]\d{2}:\d{2}|Z)$/;
 
 function invalidDetail(event) {
   if (typeof event?.id !== 'string' || !ID_PATTERN.test(event.id)) {
@@ -16,13 +17,33 @@ function invalidDetail(event) {
   if (typeof event.data.objectId !== 'string' || !ID_PATTERN.test(event.data.objectId)) {
     return `data.objectId ${JSON.stringify(event.data.objectId)} is not numeric`;
   }
-  if (typeof event.data.versieId !== 'string' || !VERSIE_PATTERN.test(event.data.versieId)) {
+  if (typeof event.data.versieId !== 'string' || !DATE_TIME.test(event.data.versieId)) {
     return `data.versieId ${JSON.stringify(event.data.versieId)} is not an ISO-8601 date-time with offset`;
+  }
+  if (typeof event.time !== 'string' || !DATE_TIME.test(event.time)) {
+    return `time ${JSON.stringify(event.time)} is not an ISO-8601 date-time with offset`;
+  }
+  if (typeof event.basisregisterseventtype !== 'string' || event.basisregisterseventtype === '') {
+    return `basisregisterseventtype ${JSON.stringify(event.basisregisterseventtype)} is not a non-empty string`;
   }
   return null;
 }
 
 const byId = (a, b) => Number(a.id) - Number(b.id);
+
+// The history-start report for the history of one address, or null.
+// Invalid events are ignored; a history that is already fully processed is not reported again.
+export function historyStartReport(history, objectId, isProcessed) {
+  const sorted = [...history].filter((e) => !invalidDetail(e)).sort(byId);
+  if (sorted.length === 0 || sorted.every((e) => isProcessed(e.id))) return null;
+  if (eventKind(sorted[0]) === 'create') return null;
+  return {
+    kind: REPORT.historyStart,
+    ceId: sorted[0].id,
+    objectId: String(objectId),
+    detail: `history starts with ${sorted[0].type}, not a create`,
+  };
+}
 
 export async function processEvents(store, events, { runId, loadHistory } = {}) {
   const counts = { applied: 0, skipped: 0, alreadyProcessed: 0, members: 0 };
@@ -46,11 +67,24 @@ export async function processEvents(store, events, { runId, loadHistory } = {}) 
       counts.alreadyProcessed++;
       return;
     }
+    const objectId = event.data.objectId;
+    const last = store.lastCeId(objectId);
+    if (last !== null && Number(event.id) < last) {
+      // Applying an older event on newer state would corrupt it; leave it unprocessed.
+      reportNow({
+        kind: REPORT.outOfOrder,
+        ceId: event.id,
+        objectId,
+        detail: `event ${event.id} is older than event ${last}, already applied to this address`,
+      });
+      counts.skipped++;
+      return;
+    }
     store.transaction(() => {
-      const prev = store.getState(event.data.objectId);
+      const prev = store.getState(objectId);
       const result = applyEvent(prev, event);
       const reports = [...result.reports];
-      if (result.state !== prev && result.state) store.putState(event.data.objectId, result.state);
+      if (result.state !== prev && result.state) store.putState(objectId, result.state, event.id);
       if (result.member) {
         const old = store.putMember(result.member, runId);
         if (old && old.ceId !== result.member.ceId) {
@@ -59,6 +93,15 @@ export async function processEvents(store, events, { runId, loadHistory } = {}) 
             ceId: event.id,
             objectId: event.data.objectId,
             detail: `${result.member.puri} already written by event ${old.ceId}; replaced by event ${result.member.ceId}`,
+          });
+        }
+        const dropped = droppedValues(result.member.attrs);
+        if (dropped.length > 0) {
+          reports.push({
+            kind: REPORT.invalidValue,
+            ceId: event.id,
+            objectId: event.data.objectId,
+            detail: `values not written: ${dropped.join(', ')}`,
           });
         }
         const unmapped = unmappedAttributes(result.member.attrs);
@@ -73,7 +116,10 @@ export async function processEvents(store, events, { runId, loadHistory } = {}) 
         counts.members++;
       }
       for (const r of reports) store.addReport(runId, r);
-      store.markProcessed(event.id, runId);
+      // An unknown object may become known later (full history, --bootstrap): keep it unprocessed.
+      const unknownOnly =
+        result.skipped && result.reports.every((r) => r.kind === REPORT.unknownObject);
+      if (!unknownOnly) store.markProcessed(event.id, runId);
       if (result.skipped) counts.skipped++;
       else counts.applied++;
     });
@@ -95,15 +141,9 @@ export async function processEvents(store, events, { runId, loadHistory } = {}) 
       });
       return;
     }
+    const start = historyStartReport(history, objectId, store.isProcessed);
+    if (start) reportNow(start);
     const sorted = [...history].filter((e) => !invalidDetail(e)).sort(byId);
-    if (sorted.length > 0 && eventKind(sorted[0]) !== 'create') {
-      reportNow({
-        kind: REPORT.historyStart,
-        ceId: sorted[0].id,
-        objectId,
-        detail: `history starts with ${sorted[0].type}, not a create`,
-      });
-    }
     for (const h of sorted) {
       if (Number(h.id) >= Number(event.id)) break;
       if (h.data.objectId !== objectId || store.isProcessed(h.id)) continue;

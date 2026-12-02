@@ -18,6 +18,8 @@ export const REPORT = Object.freeze({
   historyStart: 'history-not-starting-with-create',
   backfillFailed: 'backfill-failed',
   unmappedAttribute: 'unmapped-attribute',
+  invalidValue: 'invalid-value',
+  outOfOrder: 'out-of-order',
 });
 
 export function eventKind(event) {
