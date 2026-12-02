@@ -1,5 +1,6 @@
 import { Writer } from 'n3';
 import { envelopeToQuads, envelopeDropped, payloadToQuads, loadJson } from './rdf.js';
+import { createResolver } from './discover.js';
 
 const PREFIXES = {
   ce: 'https://w3id.org/cloudevents#',
@@ -30,7 +31,12 @@ function toTurtle(quads) {
 
 // Converts events to Turtle and reports what the contexts did and did not cover.
 // A failing event is recorded in `errors` and does not stop the rest.
-export async function summarize(events) {
+// opts.resolve (from discover.js createResolver) finds each payload context; by default only the
+// local table is used. `discovery` counts events per route (x-jsonld-context, link-anchor, local, none).
+export async function summarize(events, opts = {}) {
+  const resolve = opts.resolve ?? createResolver();
+  const discovery = {};
+  const warnings = new Set();
   const counts = {};
   const noContext = [];
   const dropped = new Set();
@@ -40,7 +46,11 @@ export async function summarize(events) {
   for (const [i, event] of events.entries()) {
     try {
       const envelope = await envelopeToQuads(event, envelopeCtx, { blankNodePrefix: `e${i}env_` });
-      const payload = await payloadToQuads(event, { blankNodePrefix: `e${i}pay_` });
+      const resolved = await resolve(event.dataschema);
+      resolved.warnings.forEach((w) => warnings.add(w));
+      const payload = await payloadToQuads(event, { resolved, blankNodePrefix: `e${i}pay_` });
+      const via = resolved.via ?? 'none';
+      discovery[via] = (discovery[via] ?? 0) + 1;
       const kind = kindOf(event.type);
       counts[kind] = (counts[kind] ?? 0) + 1;
       if (payload.context === null) noContext.push(event.id);
@@ -53,5 +63,8 @@ export async function summarize(events) {
       errors.push({ id: event?.id, message: e.message });
     }
   }
-  return { counts, noContext, dropped: [...dropped].sort(), envelopeDropped: [...envDropped].sort(), errors, turtle };
+  return {
+    counts, discovery, noContext, dropped: [...dropped].sort(), envelopeDropped: [...envDropped].sort(),
+    warnings: [...warnings], errors, turtle,
+  };
 }

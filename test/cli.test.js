@@ -4,7 +4,9 @@ import { createServer } from 'node:http';
 import { Parser } from 'n3';
 import { loadJson } from '../src/rdf.js';
 import { summarize } from '../src/summarize.js';
-import { fetchPage } from '../src/fetch-page.js';
+import { fetchPage, fetchPageWithHeaders } from '../src/fetch-page.js';
+import { simulatedResolver } from '../src/simulate.js';
+import { fetchSchema, fetchContext } from '../src/discover.js';
 
 const load = (f) => loadJson(new URL(`../fixtures/${f}`, import.meta.url));
 const events = load('adres-events.json');
@@ -110,4 +112,48 @@ test('inline @context cannot redefine protected envelope terms', async () => {
   assert.strictEqual(r.errors[0].id, 'evil2');
   assert.ok(!r.turtle.includes('http://evil/data'));
   assert.deepStrictEqual(r.counts, {});
+});
+
+test('by default the local table is the only discovery route', () => {
+  assert.deepStrictEqual(result.discovery, { local: 3 });
+  assert.deepStrictEqual(result.warnings, []);
+});
+
+for (const mode of ['x-jsonld-context', 'anchor']) {
+  test(`simulated ${mode}: every event finds its context without the local table, same Turtle`, async () => {
+    const r = await summarize(events, { resolve: simulatedResolver(mode) });
+    const via = mode === 'anchor' ? 'link-anchor' : mode;
+    assert.deepStrictEqual(r.discovery, { [via]: 3 });
+    assert.deepStrictEqual(r.noContext, []);
+    assert.deepStrictEqual(r.errors, []);
+    assert.strictEqual(r.turtle, result.turtle);
+  });
+}
+
+test('simulated discovery still reports an unknown dataschema as noContext', async () => {
+  const r = await summarize(load('adres-edge.json'), { resolve: simulatedResolver('x-jsonld-context') });
+  assert.deepStrictEqual(r.noContext, ['edge-2']);
+  assert.strictEqual(r.discovery.none, 1);
+});
+
+test('fetchPageWithHeaders returns the Link header and page URL', async () => {
+  const link = '<https://example.org/ctx.jsonld>; rel="http://www.w3.org/ns/json-ld#context"';
+  const server = createServer((req, res) => { res.writeHead(200, { link, 'content-type': 'application/json' }); res.end('[]'); });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const saved = process.env.GRAR_API_KEY;
+  process.env.GRAR_API_KEY = 'dummy';
+  try {
+    const base = `http://127.0.0.1:${server.address().port}/`;
+    const page = await fetchPageWithHeaders('adressen', 7, base);
+    assert.deepStrictEqual(page, { url: `${base}adressen?pagina=7`, link, events: [] });
+  } finally {
+    if (saved !== undefined) process.env.GRAR_API_KEY = saved; else delete process.env.GRAR_API_KEY;
+    server.close();
+  }
+});
+
+test('schemas and contexts are only fetched from allow-listed https hosts', async () => {
+  await assert.rejects(fetchSchema('https://evil.example/adres.json'), /untrusted host/);
+  await assert.rejects(fetchSchema('http://docs.basisregisters.staging-vlaanderen.be/x.json'), /untrusted host/);
+  await assert.rejects(fetchContext('https://docs.basisregisters.staging-vlaanderen.be/ctx.jsonld'), /untrusted host/);
 });

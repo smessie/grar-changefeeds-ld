@@ -1,0 +1,111 @@
+import { test } from 'node:test';
+import assert from 'node:assert';
+import { loadJson, payloadToQuads } from '../src/rdf.js';
+import {
+  PAYLOAD_CONTEXT_REL, parseLinkHeader, anchoredContexts, schemaContext, createResolver,
+} from '../src/discover.js';
+
+const SCHEMA = 'https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json';
+const CTX_URL = 'https://implementatie.data.vlaanderen.be/hypothetical/adres-payload.jsonld';
+const FEED = 'https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/adressen?pagina=1';
+
+const fixture = (f) => loadJson(new URL(`../fixtures/${f}`, import.meta.url));
+const payloadDoc = loadJson(new URL('../contexts/adres-payload.jsonld', import.meta.url));
+const schema = fixture('discovery/adres.schema.json');
+const event = fixture('adres-events.json').find((e) => e.id === '5920028');
+
+const annotated = (value) => ({ ...schema, 'x-jsonld-context': value });
+const loadContext = async (url) => {
+  if (url === CTX_URL) return payloadDoc;
+  throw new Error(`unexpected context fetch ${url}`);
+};
+const noSchema = async () => { throw new Error('no schema server'); };
+const envelopeLink = '<https://example.org/envelope.jsonld>; rel="http://www.w3.org/ns/json-ld#context"';
+const anchorLink = `<${CTX_URL}>; rel="${PAYLOAD_CONTEXT_REL}"; anchor="${SCHEMA}"`;
+
+// N-Quads of the payload, with blank-node labels normalised, to compare discovery routes.
+const nq = async (res) => (await payloadToQuads(event, { resolved: res }))
+  .quads.map((q) => `${q.subject.termType}${q.predicate.value}${q.object.termType === 'BlankNode' ? '_' : q.object.value}`).sort();
+const reference = await nq(undefined);
+
+test('parseLinkHeader splits links, rels and resolves anchor and target against the base', () => {
+  const links = parseLinkHeader(`${envelopeLink}, <ctx.jsonld>; rel="a b"; anchor="schema.json"`, 'https://x.org/feed/p');
+  assert.strictEqual(links.length, 2);
+  assert.deepStrictEqual(links[0].rel, ['http://www.w3.org/ns/json-ld#context']);
+  assert.strictEqual(links[0].anchor, null);
+  assert.deepStrictEqual(links[1], { target: 'https://x.org/feed/ctx.jsonld', rel: ['a', 'b'], anchor: 'https://x.org/feed/schema.json' });
+});
+
+test('anchoredContexts keeps only payload-context links that carry an anchor', () => {
+  const unanchored = `<${CTX_URL}>; rel="${PAYLOAD_CONTEXT_REL}"`;
+  const map = anchoredContexts(`${envelopeLink}, ${unanchored}, ${anchorLink}`, FEED);
+  assert.deepStrictEqual([...map], [[SCHEMA, CTX_URL]]);
+});
+
+test('schemaContext reads the root x-jsonld-context and ignores nested ones', () => {
+  assert.strictEqual(schemaContext(schema), null);
+  assert.strictEqual(schemaContext(annotated(CTX_URL)), CTX_URL);
+  const nested = { ...schema, properties: { ...schema.properties, objectId: { 'x-jsonld-context': CTX_URL } } };
+  assert.strictEqual(schemaContext(nested), null);
+});
+
+test('option A: inline x-jsonld-context in the schema gives the same RDF as the local table', async () => {
+  const resolve = createResolver({ loadSchema: async () => annotated(payloadDoc['@context']), loadContext });
+  const res = await resolve(SCHEMA);
+  assert.strictEqual(res.via, 'x-jsonld-context');
+  assert.deepStrictEqual(await nq(res), reference);
+});
+
+test('option A: x-jsonld-context as a URL is loaded through loadContext', async () => {
+  const resolve = createResolver({ loadSchema: async () => annotated(CTX_URL), loadContext });
+  const res = await resolve(SCHEMA);
+  assert.strictEqual(res.via, 'x-jsonld-context');
+  assert.strictEqual(res.source, CTX_URL);
+  assert.deepStrictEqual(await nq(res), reference);
+});
+
+test('option B: an anchored Link header on the feed gives the same RDF as the local table', async () => {
+  const resolve = createResolver({ linkHeader: `${envelopeLink}, ${anchorLink}`, base: FEED, loadSchema: noSchema, loadContext });
+  const res = await resolve(SCHEMA);
+  assert.strictEqual(res.via, 'link-anchor');
+  assert.strictEqual(res.source, CTX_URL);
+  assert.deepStrictEqual(await nq(res), reference);
+});
+
+test('the schema annotation wins over the anchored header', async () => {
+  const resolve = createResolver({
+    linkHeader: anchorLink, base: FEED, loadSchema: async () => annotated(payloadDoc['@context']), loadContext,
+  });
+  assert.strictEqual((await resolve(SCHEMA)).via, 'x-jsonld-context');
+});
+
+test('an anchor for another schema does not apply', async () => {
+  const other = `<${CTX_URL}>; rel="${PAYLOAD_CONTEXT_REL}"; anchor="${SCHEMA.replace('adres.json', 'andere.json')}"`;
+  const resolve = createResolver({ linkHeader: other, base: FEED, loadSchema: noSchema, loadContext, fallback: {} });
+  const res = await resolve(SCHEMA);
+  assert.strictEqual(res.context, null);
+  assert.strictEqual(res.via, null);
+});
+
+test('without either option the local table is the fallback, and problems are reported', async () => {
+  const resolve = createResolver({ loadSchema: noSchema, loadContext });
+  const res = await resolve(SCHEMA);
+  assert.strictEqual(res.via, 'local');
+  assert.match(res.warnings.join(' '), /no schema server/);
+  assert.deepStrictEqual(await nq(res), reference);
+});
+
+test('a context URL that fails to load falls through to the next route', async () => {
+  const resolve = createResolver({ loadSchema: async () => annotated('https://evil.example/ctx.jsonld'), loadContext });
+  const res = await resolve(SCHEMA);
+  assert.strictEqual(res.via, 'local');
+  assert.match(res.warnings.join(' '), /evil\.example/);
+});
+
+test('resolution is cached per dataschema', async () => {
+  let calls = 0;
+  const resolve = createResolver({ loadSchema: async () => { calls += 1; return annotated(CTX_URL); }, loadContext });
+  await resolve(SCHEMA);
+  await resolve(SCHEMA);
+  assert.strictEqual(calls, 1);
+});

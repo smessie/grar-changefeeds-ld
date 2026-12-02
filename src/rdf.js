@@ -64,15 +64,25 @@ export function envelopeDropped(event, envelopeCtx) {
   return Object.keys(event).filter((k) => k !== 'data' && !k.startsWith('@') && !knownKey(k, terms));
 }
 
-// Applies the payload context chosen by event.dataschema to event.data.
-// Returns { quads, context, dropped }; context is null for an unknown dataschema.
+// Term names of a context document whose "@context" is an object or an array of objects.
+const termsOf = (doc) => new Set([doc['@context']].flat().filter((c) => c && typeof c === 'object').flatMap(Object.keys));
+
+// Applies a payload context to event.data. Returns { quads, context, dropped }.
+// Without opts.resolved the context is chosen by event.dataschema from PAYLOAD_CONTEXTS.
+// opts.resolved ({ context, source } from discover.js) supplies the context instead;
+// context is null (no quads) when no context was found.
 export async function payloadToQuads(event, opts = {}) {
-  if (!Object.hasOwn(PAYLOAD_CONTEXTS, event.dataschema)) return { quads: [], context: null, dropped: [] };
-  const path = PAYLOAD_CONTEXTS[event.dataschema];
-  if (!ctxCache.has(path)) ctxCache.set(path, loadJson(path));
-  const ctx = ctxCache.get(path);
+  let ctx;
+  let source;
+  if (opts.resolved !== undefined) {
+    ({ context: ctx, source } = opts.resolved ?? {});
+  } else if (Object.hasOwn(PAYLOAD_CONTEXTS, event.dataschema)) {
+    source = PAYLOAD_CONTEXTS[event.dataschema];
+    if (!ctxCache.has(source)) ctxCache.set(source, loadJson(source));
+    ctx = ctxCache.get(source);
+  }
+  if (!ctx) return { quads: [], context: null, dropped: [] };
   const nquads = await toNQuads(event.data, ctx);
   const quads = new Parser({ format: 'N-Quads', blankNodePrefix: opts.blankNodePrefix ?? '' }).parse(nquads);
-  const terms = new Set(Object.keys(ctx['@context']));
-  return { quads, context: path, dropped: [...droppedKeys(event.data, terms)] };
+  return { quads, context: source, dropped: [...droppedKeys(event.data, termsOf(ctx))] };
 }
