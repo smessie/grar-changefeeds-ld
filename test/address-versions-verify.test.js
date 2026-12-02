@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { applyEvent } from '../src/address-versions/rules.js';
-import { compareWithDetail } from '../src/address-versions/verify.js';
+import { compareWithDetail, verifyEntry } from '../src/address-versions/verify.js';
 
 const read = (n) => JSON.parse(readFileSync(new URL(`../fixtures/${n}`, import.meta.url), 'utf8'));
 const history = read('staging-adres-200357-history.json');
@@ -26,6 +26,7 @@ test('a changed huisnummer is reported', () => {
 
 test('coordinates compare numerically', () => {
   assert.deepEqual(compareWithDetail(state, withPos('146959.820 163136.090')), []);
+  assert.deepEqual(compareWithDetail(state, withPos('146959.823 163136.088')), []);
   const diffs = compareWithDetail(state, withPos('146960.82 163136.09'));
   assert.equal(diffs.length, 1);
   assert.equal(diffs[0].field, 'positie.geometrie');
@@ -49,4 +50,11 @@ test('busnummer present on one side only', () => {
 test('a deleted state is compared like any other', () => {
   const diffs = compareWithDetail({ attrs: {}, deleted: true, versieId: 'x' }, detail);
   assert.ok(diffs.some((d) => d.field === 'huisnummer' && d.ours === undefined));
+});
+
+test('verifyEntry: differences for a live state, an explicit marker for a deleted one', () => {
+  assert.deepEqual(verifyEntry(state, detail), []);
+  const entry = verifyEntry({ attrs: {}, deleted: true, versieId: 'x' }, detail);
+  assert.equal(entry.deleted, true);
+  assert.ok(entry.differences.some((d) => d.field === 'huisnummer'));
 });

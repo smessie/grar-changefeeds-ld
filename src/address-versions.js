@@ -3,10 +3,9 @@ import { dirname, join } from 'node:path';
 import { loadJson } from './rdf.js';
 import { fetchPageWithHeaders, fetchHistory, fetchDetail } from './fetch-page.js';
 import { openStore } from './address-versions/store.js';
-import { processEvents } from './address-versions/process.js';
+import { processEvents, historyStartReport } from './address-versions/process.js';
 import { writeTurtle } from './address-versions/export.js';
-import { compareWithDetail } from './address-versions/verify.js';
-import { REPORT, eventKind } from './address-versions/rules.js';
+import { verifyEntry } from './address-versions/verify.js';
 
 const USAGE = `Usage:
   node src/address-versions.js [options] (--file <events.json>... | --pages <pagina>... | --address <objectId>...)
@@ -52,62 +51,60 @@ mkdirSync(opts.out, { recursive: true });
 
 const store = openStore(opts.db);
 const runId = store.startRun();
-const total = { applied: 0, skipped: 0, alreadyProcessed: 0, members: 0 };
-const process_ = async (events) => {
-  const counts = await processEvents(store, events, {
-    runId,
-    loadHistory: opts.bootstrap ? fetchHistory : undefined,
-  });
-  for (const key of Object.keys(total)) total[key] += counts[key] ?? 0;
-};
 const fail = (label, e) => {
   console.error(`${label}: ${e.message}`);
   process.exitCode = 1;
 };
 
 try {
+  // Collect the events of all inputs first, then apply them in one ordered pass.
+  const events = [];
+  const collect = (list) => {
+    if (!Array.isArray(list)) throw new Error('expected a JSON array of events');
+    events.push(...list);
+  };
   for (const path of opts.file) {
     try {
-      await process_(loadJson(path));
+      collect(loadJson(path));
     } catch (e) {
       fail(`file ${path}`, e);
     }
   }
   for (const pagina of opts.pages) {
     try {
-      await process_((await fetchPageWithHeaders('adressen', pagina)).events);
+      collect((await fetchPageWithHeaders('adressen', pagina)).events);
     } catch (e) {
       fail(`pagina ${pagina}`, e);
     }
   }
   for (const id of opts.address) {
     try {
-      const events = await fetchHistory(id);
-      const first = [...events].sort((a, b) => Number(a.id) - Number(b.id))[0];
-      if (first && eventKind(first) !== 'create') {
-        store.transaction(() =>
-          store.addReport(runId, {
-            kind: REPORT.historyStart,
-            ceId: String(first.id),
-            objectId: String(id),
-            detail: 'the history does not start with a create event',
-          }),
-        );
-      }
-      await process_(events);
+      const history = await fetchHistory(id);
+      collect(history);
+      const report = historyStartReport(history, id, store.isProcessed);
+      if (report) store.transaction(() => store.addReport(runId, report));
     } catch (e) {
       fail(`address ${id}`, e);
     }
   }
+  const total = await processEvents(store, events, {
+    runId,
+    loadHistory: opts.bootstrap ? fetchHistory : undefined,
+  });
 
   let verify;
   if (opts.verify.length) {
     verify = {};
     for (const id of opts.verify) {
+      const state = store.getState(id);
+      if (!state) {
+        verify[id] = 'no state';
+        continue;
+      }
       try {
-        const state = store.getState(id);
-        verify[id] = state ? compareWithDetail(state, await fetchDetail(id)) : 'no state';
+        verify[id] = verifyEntry(state, await fetchDetail(id));
       } catch (e) {
+        verify[id] = { ...(state.deleted && { deleted: true }), error: e.message };
         fail(`verify ${id}`, e);
       }
     }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Parser } from 'n3';
@@ -40,4 +40,26 @@ test('no input shows usage', () => {
   const res = run([]);
   assert.equal(res.status, 1);
   assert.match(res.stderr, /Usage/);
+});
+
+test('a failed --verify fetch is written as an error and exits 1', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'av-cli-'));
+  const res = run(['--file', input, '--db', join(dir, 'b.sqlite'), '--out', dir, '--verify', '200357']);
+  assert.equal(res.status, 1);
+  const summary = JSON.parse(res.stdout);
+  assert.match(summary.verify['200357'].error, /GRAR_API_KEY/);
+});
+
+test('several inputs are read in one ordered pass', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'av-cli-'));
+  const events = JSON.parse(readFileSync(input, 'utf8'));
+  const late = join(dir, 'late.json');
+  const early = join(dir, 'early.json');
+  writeFileSync(late, JSON.stringify(events.slice(10)));
+  writeFileSync(early, JSON.stringify(events.slice(0, 10)));
+  const res = run(['--file', late, early, '--db', join(dir, 'b.sqlite'), '--out', dir]);
+  assert.equal(res.status, 0, res.stderr);
+  const summary = JSON.parse(res.stdout);
+  assert.equal(summary.members, 31);
+  assert.deepEqual(summary.reports, {});
 });

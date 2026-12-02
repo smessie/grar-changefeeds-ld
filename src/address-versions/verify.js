@@ -50,3 +50,10 @@ export function compareWithDetail(state, detail) {
   if (!same) diffs.push({ field: 'positie.geometrie', ours, grar });
   return diffs;
 }
+
+// The --verify entry for one address: the list of differences, or for a deleted address
+// { deleted: true, differences } so a tombstoned state is never mistaken for a live one.
+export function verifyEntry(state, detail) {
+  const differences = compareWithDetail(state, detail);
+  return state?.deleted ? { deleted: true, differences } : differences;
+}
