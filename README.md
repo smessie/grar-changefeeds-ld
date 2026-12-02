@@ -137,6 +137,9 @@ to be confirmed with Digitaal Vlaanderen.
 
 Events are applied in ascending `ce:id`. State and processed ids are kept in a SQLite file (`--db`),
 so a run resumes where the previous one stopped and an already processed event is skipped.
+A run first reads all its inputs (`--file`, `--pages`, `--address`) and then applies their events in one ordered pass.
+An update or delete on an address without state stays unprocessed, so a later run with its history can still apply it.
+An event that is older than the last event applied to its address is not applied either (see `out-of-order` below).
 
 Pick one or more input modes:
 
@@ -154,6 +157,7 @@ GRAR_API_KEY=<your key> npm run address-versions -- --address 200357
 
 `--file` reads local JSON arrays of events, `--pages` fetches pages of the address feed, and `--address`
 fetches the full history of one address (it is reported when that history does not start with a create).
+`--pages`, `--address`, `--bootstrap` and `--verify` fetch from the GRAR API and need `GRAR_API_KEY`.
 
 Options:
 - `--db <path>`: the SQLite state file, default `out/address-versions.sqlite`.
@@ -161,7 +165,9 @@ Options:
 - `--bootstrap`: when an event concerns an address without stored state, fetch its history first (needs `GRAR_API_KEY`).
 - `--all`: write all stored members to `address-versions-all.ttl`, instead of only this run's members to `address-versions-<run>.ttl`.
 - `--verify <objectId>...`: after processing, compare the stored state with the register's address detail
-  and list the differences per address (`"no state"` when the address is unknown).
+  (needs `GRAR_API_KEY`). Per address the summary holds the list of differences (empty when equal),
+  `{ "deleted": true, "differences": [...] }` for a deleted address, `"no state"` when the address is unknown,
+  or `{ "error": "<message>" }` when the detail cannot be fetched (the exit code is then 1).
 
 The command prints a JSON summary: the run number, event counts, the number of members written, the reports per kind,
 the first 20 report details and the output path. A page or address that cannot be fetched is printed to stderr,
@@ -171,14 +177,16 @@ Reports are kept per run. The kinds are:
 - `create-on-existing`: a create on a live address; the state is replaced.
 - `oudeWaarde-mismatch`: the old value in an update differs from the stored state.
 - `update-after-delete`, `delete-after-delete`: an event on a deleted address.
-- `unknown-object`: an update or delete on an address without state.
+- `unknown-object`: an update or delete on an address without state; the event stays unprocessed.
+- `out-of-order`: an event older than the last event applied to that address; it is skipped and stays unprocessed.
 - `transform-skipped`: transform events are not applied.
 - `unsupported-object`: an event type that is not an address event.
 - `versieId-collision`: two events produce the same versioned PURI.
-- `invalid-id`: an event with a missing or malformed id, `objectId` or `versieId`.
+- `invalid-id`: an event with a missing or malformed id, `objectId`, `versieId`, `time` or `basisregisterseventtype`.
 - `history-not-starting-with-create`: the first event of a history is not a create.
 - `backfill-failed`: the history for `--bootstrap` could not be loaded.
 - `unmapped-attribute`: an attribute without an OSLO mapping.
+- `invalid-value`: a mapped attribute whose value has an unexpected type or is not a safe http(s) IRI; it is not written.
 
 ## Layout
 
@@ -188,7 +196,8 @@ src/        rdf.js (JSON-LD → quads), discover.js (finding the payload context
             fetch-page.js, summarize.js (Turtle + summary), cli.js,
             address-versions.js (address versions CLI)
 src/address-versions/   state store (SQLite), event rules, members, Turtle export, verification
-test/       node:test suites for envelope, payload, discovery and CLI
+test/       node:test suites for envelope, payload, discovery, fetching and CLI, and for address versions
+            (rules, members, store, processing, export, verification and CLI)
 fixtures/   real staging events (address feed), synthetic edge cases, and a copy of GRAR's address schema
 ```
 
