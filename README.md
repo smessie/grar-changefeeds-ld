@@ -1,0 +1,146 @@
+# grar-changefeeds-ld
+
+JSON-LD contexts that make the GRAR (Gebouwen- en Adressenregister) CloudEvents changefeed readable as RDF,
+**without changing GRAR's JSON**, plus a small Node harness that tests them on real feed pages.
+
+This is a proof of concept, part of a task for the [OSLO](https://data.vlaanderen.be) initiative in Flanders.
+
+## The idea
+
+A GRAR changefeed page is a JSON array of CloudEvents. Each event has an *envelope*
+(`id`, `type`, `time`, `source`, `subject`, `dataschema`, plus GRAR's extensions
+`basisregisterseventtype` and `basisregisterscausationid`) and a *payload* in `data`.
+
+GRAR may only add a JSON-LD context through an HTTP `Link` header. We therefore split the mapping in two:
+
+| Context | Applied by | What it does |
+|---|---|---|
+| [`contexts/envelope.jsonld`](contexts/envelope.jsonld) | GRAR, via the `Link` header | Maps the envelope and the two extension attributes to RDF. `data` is mapped with `@json`, so the payload becomes one `rdf:JSON` literal and the envelope context can never leak into it. |
+| [`contexts/adres-payload.jsonld`](contexts/adres-payload.jsonld) | The consumer (e.g. an LDIO pipeline), on the content of `data` | Maps the payload of the address schema (`…/wijzigingen/adres/2026-01-21/adres.json`) to RDF. The consumer picks the context based on `dataschema`. |
+
+Following the CloudEvents model, `data` is treated as a separate payload. It is parsed according to its
+`dataschema`, and the JSON Schema published by GRAR is authoritative.
+
+### Relation to the published OSLO context
+
+`envelope.jsonld` starts from the
+[v0.1.0 changefeeds context](https://implementatie.data.test-vlaanderen.be/doc/implementatiemodel/basisregisters/changefeeds/v0.1.0/context/basisregisters-changefeeds.jsonld)
+and reuses its IRIs (`https://w3id.org/cloudevents#`,
+`https://implementatie.data.vlaanderen.be/ns/basisregisters/changefeeds#`, `https://data.vlaanderen.be/ns/generiek#`).
+It differs in four ways:
+
+- `data` is `@json` instead of a nested node.
+- The payload terms moved to `adres-payload.jsonld`, and `objectid` is spelled `objectId`, as in the feed.
+- It declares `@version: 1.1` and `@protected: true`.
+- `oudeWaarde`/`nieuweWaarde` are not coerced to `xsd:string`. This keeps booleans and `Punt` geometries
+  (`sf:Point` with a `geo:asGML` literal) intact.
+
+## Finding the payload context
+
+A consumer should be able to find the payload context from `dataschema` alone, without knowing it in advance.
+GRAR supports neither of the following options yet; both are proposals, implemented in [`src/discover.js`](src/discover.js)
+and tried in this order:
+
+1. **`x-jsonld-context` in the JSON Schema.** GRAR adds a root-level `x-jsonld-context` keyword (inline context or URL)
+   to the schema that `dataschema` points to. This follows the existing convention of
+   [draft-polli-restapi-ld-keywords](https://datatracker.ietf.org/doc/draft-polli-restapi-ld-keywords/), also used by the
+   [OpenAPI extension registry](https://spec.openapis.org/registry/extension/x-jsonld-context) and OGC Building Blocks.
+2. **An anchored `Link` header on the feed.** Next to the envelope-context header, GRAR sends
+   `Link: <payload context>; rel="<relation>"; anchor="<dataschema>"` ([RFC 8288 §3.2](https://www.rfc-editor.org/rfc/rfc8288#section-3.2)).
+   No registered link relation exists for this, so `PAYLOAD_CONTEXT_REL` is a placeholder until a relation IRI is chosen.
+3. **Fallback:** the local table `PAYLOAD_CONTEXTS` in [`src/rdf.js`](src/rdf.js).
+
+Schemas are fetched only over https from the basisregisters docs hosts, and context URLs only from
+`implementatie.data(.test).vlaanderen.be`. An anchored link is used only when its `anchor` equals the event's `dataschema`.
+
+## What a context cannot express
+
+A JSON-LD context only maps names to IRIs. The following needs logic and is left to the feed of
+materialized address versions and its business rules. The tests pin each of these limits.
+
+- **Value types depend on `naam`.** URI values such as `status` and `heeftStraatnaam` stay plain strings.
+- **`naam` is not mapped to OSLO properties.** `"heeftStraatnaam"` remains a literal.
+- **Cleared values disappear.** `null` and `[]` are dropped, so "cleared" looks the same as "not mentioned".
+- **No computed IRIs.** The payload root is a blank node, with no link to the event or to the versioned PURI.
+- **Nothing ordered or grouped.** List order is lost, and the two CRS variants of one position become two points.
+
+## Usage
+
+Requirements: Node.js 24.
+
+```bash
+npm install
+```
+
+```bash
+npm test
+```
+
+Convert a local JSON array of events, for example the fixtures. This writes `out/<name>.ttl` and prints a summary:
+
+```bash
+node src/cli.js --file fixtures/adres-events.json sample
+```
+
+Fetch and convert pages of the staging address feed. This needs an API key for the basisregisters
+staging API, passed only through the environment and sent as the `x-api-key` header:
+
+```bash
+GRAR_API_KEY=<your key> node src/cli.js adressen 1 59190
+```
+
+Demonstrate either discovery option offline, as if GRAR had adopted it. This uses a real copy of GRAR's
+address schema in `fixtures/discovery/` and disables the local table:
+
+```bash
+node src/cli.js --file fixtures/adres-events.json --simulate x-jsonld-context
+```
+
+```bash
+node src/cli.js --file fixtures/adres-events.json --simulate anchor
+```
+
+Both produce the same Turtle as the local table. `--simulate` also works with `adressen <pagina…>`.
+
+The summary lists:
+- event counts per type
+- how each payload context was found (`discovery`: `x-jsonld-context`, `link-anchor`, `local` or `none`)
+- events whose `dataschema` has no payload context (`noContext`)
+- payload keys or `@type` values without a term (`dropped`)
+- unknown envelope attributes (`envelopeDropped`)
+- discovery problems, such as a schema that could not be fetched (`warnings`)
+- per-event errors
+
+Each event in the Turtle output starts with a comment line that shows its `ce:id`, its kind and its event type.
+
+### Consumer-side safeguards
+
+The harness behaves the way we recommend for any consumer of the feed:
+- It refuses to load remote `@context` URLs found in the data.
+- It refuses HTTP redirects, so the API key is never forwarded to another host.
+- It reports fields that would otherwise disappear silently.
+
+## Layout
+
+```
+contexts/   envelope.jsonld, adres-payload.jsonld
+src/        rdf.js (JSON-LD → quads), discover.js (finding the payload context), simulate.js (discovery demos),
+            fetch-page.js, summarize.js (Turtle + summary), cli.js
+test/       node:test suites for envelope, payload, discovery and CLI
+fixtures/   real staging events (address feed), synthetic edge cases, and a copy of GRAR's address schema
+```
+
+## Status
+
+This is a proof of concept. The contexts are hand-made. The final publication is meant to go through
+the OSLO Toolchain, and a JSON-LD context for the `Link` header must come from there.
+Only the address schema has a payload context so far, and GRAR does not yet publish a way to discover it.
+
+## License and copyright
+
+The code and contexts are licensed under the [EUPL-1.2](LICENSE). EUPL © Vlaamse Regio.
+
+The files in `fixtures/` contain data from the staging environment of the Gebouwen- en Adressenregister
+(GRAR) API: events and the published JSON Schema. GRAR's address data is published under the
+[Modellicentie Gratis Hergebruik](https://www.vlaanderen.be/digitaal-vlaanderen/onze-diensten-en-platformen/open-data/voorwaarden-voor-het-hergebruik-van-overheidsinformatie/modellicentie-gratis-hergebruik).
+Bron: Digitaal Vlaanderen.
