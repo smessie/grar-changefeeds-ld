@@ -56,3 +56,18 @@ test('run selection', async () => {
   assert.strictEqual(members(await exported(store, { runId: run2 })).length, 1);
   assert.strictEqual(members(await exported(store, { all: true })).length, 32);
 });
+
+test('rejects instead of hanging when out is destroyed without an error', async () => {
+  const { store } = await setup();
+  const out = new PassThrough({ highWaterMark: 1 });
+  out.once('data', () => out.destroy());
+  await assert.rejects(writeTurtle(store, { all: true }, out));
+});
+
+test('rejects with the error of a failing out', async () => {
+  const { store } = await setup();
+  const boom = new Error('boom');
+  const out = new PassThrough({ highWaterMark: 1 });
+  out.once('data', () => out.destroy(boom));
+  await assert.rejects(writeTurtle(store, { all: true }, out), (e) => e === boom);
+});
