@@ -214,6 +214,18 @@ test('a non-IRI value for an IRI attribute is reported as <naam>:invalid-iri', a
   assert.deepStrictEqual((await payloadToQuads(ev)).dropped, ['heeftStraatnaam:invalid-iri']);
 });
 
+test('an IRI with whitespace is reported as <naam>:invalid-iri (jsonld would drop it silently)', async () => {
+  const ev = structuredClone(byId(events, '5920031'));
+  ev.data.attributen = [{ naam: 'heeftPostinfo', oudeWaarde: null, nieuweWaarde: 'https://x/a b' }];
+  assert.deepStrictEqual((await payloadToQuads(ev)).dropped, ['heeftPostinfo:invalid-iri']);
+});
+
+test('an IRI with whitespace as a list item is reported as <naam>:invalid-iri', async () => {
+  const ev = structuredClone(byId(events, '5920031'));
+  ev.data.attributen = [{ naam: 'heeftPostinfo', oudeWaarde: null, nieuweWaarde: ['https://x/1', 'https://x/a b'] }];
+  assert.deepStrictEqual((await payloadToQuads(ev)).dropped, ['heeftPostinfo:invalid-iri']);
+});
+
 test('a non-IRI string on a string attribute is not reported', async () => {
   const ev = structuredClone(byId(events, '5920031'));
   ev.data.attributen = [{ naam: 'huisnummer', oudeWaarde: null, nieuweWaarde: '7' }];

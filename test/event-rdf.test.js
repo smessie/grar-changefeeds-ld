@@ -59,3 +59,11 @@ test('dropped passes through', async () => {
   const r = await eventToRdf(odd, { resolve });
   assert.ok(r.dropped.includes('naam:onbekend'));
 });
+
+test('warnings of the resolver are passed through', async () => {
+  const resolve = async () => ({ context: null, via: null, source: null, warnings: ['schema x: HTTP 503'] });
+  const r = await eventToRdf(edge.find((e) => e.id === 'edge-2'), { resolve });
+  assert.deepEqual(r.warnings, ['schema x: HTTP 503']);
+  assert.equal(r.via, null);
+  assert.deepEqual((await eventToRdf(create, { resolve: createResolver() })).warnings, []);
+});

@@ -21,7 +21,7 @@ Options:
   --verify <objectId>...   compare the stored state with the register's address detail
   --simulate <${SIMULATIONS.join('|')}>
                            find payload contexts as if GRAR had adopted that option
-Fetching (--pages, --address, --bootstrap, --verify) needs GRAR_API_KEY.`;
+Fetching (--pages, --address, --bootstrap, --repair, --verify) needs GRAR_API_KEY.`;
 
 const MULTI = new Set(['--file', '--pages', '--address', '--verify']);
 const SINGLE = new Set(['--db', '--out', '--simulate']);
@@ -67,7 +67,13 @@ if (!opts) {
 mkdirSync(dirname(opts.db), { recursive: true });
 mkdirSync(opts.out, { recursive: true });
 
-const store = openStore(opts.db);
+let store;
+try {
+  store = openStore(opts.db);
+} catch (e) {
+  console.error(e.message);
+  process.exit(1);
+}
 const runId = store.startRun();
 const fail = (label, e) => {
   console.error(`${label}: ${e.message}`);

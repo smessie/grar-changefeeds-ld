@@ -31,7 +31,7 @@ function formatDetail(fields) {
 }
 
 // Classifies one RdfEvent: { fields } when it can be applied, else { report, ceId }
-// (and noContext: true for an event without a payload context).
+// (and noContext: true for an event whose context lookup succeeded but found no context).
 function inspect(rdfEvent) {
   if (rdfEvent?.error) {
     const ceId = rdfEvent.sourceId ? rdfEvent.sourceId : null;
@@ -39,10 +39,20 @@ function inspect(rdfEvent) {
   }
   if (rdfEvent?.via === null) {
     const ceId = readCeId(rdfEvent);
+    const warnings = rdfEvent.warnings ?? [];
+    const failed = warnings.length > 0;
     return {
-      noContext: true,
+      // A failed lookup may succeed later: only a successful lookup without a context is final.
+      noContext: !failed,
       ceId,
-      report: { kind: REPORT.noPayloadContext, ceId, objectId: null, detail: 'no payload context for this dataschema' },
+      report: {
+        kind: REPORT.noPayloadContext,
+        ceId,
+        objectId: null,
+        detail: failed
+          ? `payload context lookup failed: ${warnings.join('; ')}`
+          : 'no payload context for this dataschema',
+      },
     };
   }
   const read = readEvent(rdfEvent);
@@ -276,7 +286,8 @@ export async function processEvents(
       });
     }
     store.transaction(() => {
-      store.putState(objectId, state, lastReplayed);
+      const stored = store.lastCeId(objectId);
+      store.putState(objectId, state, stored === null ? lastReplayed : Math.max(stored, Number(lastReplayed)));
       store.addReport(runId, {
         kind: REPORT.stateRepaired,
         ceId,

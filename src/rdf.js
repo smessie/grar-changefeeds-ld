@@ -42,8 +42,13 @@ const ctxCache = new Map();
 const knownKey = (k, terms) => terms.has(k) || (k.includes(':') && terms.has(k.split(':')[0]));
 const ABSOLUTE_IRI = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 
+// Only http(s) IRIs without characters that could break out of an IRI in Turtle or N-Triples are written.
+// Shared with feed B (rules.js). jsonld also drops silently any IRI with whitespace, so a value that fails
+// this test is reported as "<naam>:invalid-iri".
+export const SAFE_IRI = /^https?:\/\/[^<>"{}|^`\\\x00-\x20]+$/;
+
 // Also reports "<naam>:invalid-iri" when a non-null string value (or list item) of a key that the
-// type's scoped context coerces with "@type": "@id" is not an absolute IRI.
+// type's scoped context coerces with "@type": "@id" does not pass SAFE_IRI.
 // Collects key names (at any depth) that have no term in the context, and unmapped type values
 // (neither a term nor an absolute IRI) as "<key>:<value>", for "@type" and its aliases (e.g. "naam:onbekend").
 // Other JSON-LD keywords never count; a key with a null value is a known term, not dropped.
@@ -54,7 +59,7 @@ function droppedKeys(value, info, out = new Set()) {
     for (const k of typeKeys) {
       for (const t of [value[k]].flat()) {
         for (const idKey of (typeof t === 'string' && idKeys.get(t)) || []) {
-          const bad = [value[idKey]].flat().some((x) => typeof x === 'string' && !ABSOLUTE_IRI.test(x));
+          const bad = [value[idKey]].flat().some((x) => typeof x === 'string' && !SAFE_IRI.test(x));
           if (bad) out.add(`${t}:invalid-iri`);
         }
       }

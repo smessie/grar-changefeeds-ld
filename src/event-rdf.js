@@ -8,6 +8,7 @@ let counter = 0;
 
 // Converts one JSON CloudEvent to RDF. Never throws: a failure gives { error, quads: [] }.
 // A missing or unknown dataschema is not an error: via is null and only the envelope is returned.
+// warnings: why the context lookup failed (fetch errors); empty when the lookup succeeded.
 // opts.index overrides the counter that numbers the blank-node prefixes (e<n>env_, e<n>pay_).
 export async function eventToRdf(event, { resolve, index } = {}) {
   const n = index ?? counter++;
@@ -20,11 +21,12 @@ export async function eventToRdf(event, { resolve, index } = {}) {
       quads: [...envelope, ...payload.quads],
       dropped: payload.dropped,
       via: payload.context === null ? null : resolved.via,
+      warnings: resolved?.warnings ?? [],
       error: null,
       sourceId,
     };
   } catch (e) {
-    return { quads: [], dropped: [], via: null, error: e.message, sourceId };
+    return { quads: [], dropped: [], via: null, warnings: [], error: e.message, sourceId };
   }
 }
 

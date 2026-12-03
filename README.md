@@ -239,7 +239,8 @@ Reports are kept per run. The kinds are:
 - `backfill-failed`: the history for `--bootstrap` could not be loaded.
 - `unmapped-attribute`: an attribute without an OSLO mapping.
 - `invalid-value`: a mapped attribute whose value has an unexpected type or is not a safe http(s) IRI; it is not written.
-- `no-payload-context`: the `dataschema` of the event has no payload context; the event is not applied and is marked processed.
+- `no-payload-context`: the `dataschema` of the event has no payload context, or the lookup of that context failed (the detail then names the warning); the event is not applied.
+  It is marked processed only when the lookup succeeded and found no context, and the event has a numeric id; after a failed lookup it stays unprocessed.
 - `duplicate-attribute`: one event holds two entries for the same `naam`; neither is applied.
 - `state-repaired`: with `--repair`, the state of an address was rebuilt from its history (names the address and
   the number of missed events written).
@@ -251,7 +252,7 @@ Only `http(s)` IRIs without unsafe characters are written. Any other value of an
 Both fetch the history of an address from the GRAR API (so both need `GRAR_API_KEY`), and they are independent:
 - `--bootstrap` fetches the history of an address that has no stored state.
 - `--repair` fetches it only when an update's `oudeWaarde` does not match the stored state. `--repair` does not imply `--bootstrap`.
-- The history of an address is fetched at most once per run, and shared by both options.
+- The history that `--bootstrap` and `--repair` need is fetched at most once per address per run and shared by both. The history that `--address` fetches is separate and is not shared with that cache.
 
 With `--repair`, the state is rebuilt in memory from the history events before the current one.
 Members are written for history events that were never processed (the missed versions), the stored state is replaced

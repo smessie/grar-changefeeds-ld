@@ -4,6 +4,7 @@ import { DataFactory } from 'n3';
 import { MAPPING } from './mapping.js';
 import { valueKey } from './event-fields.js';
 import { PREFIXES } from './prefixes.js';
+import { SAFE_IRI } from '../rdf.js';
 
 const { namedNode, blankNode, quad } = DataFactory;
 
@@ -45,8 +46,7 @@ export function kindOf(type) {
   return type.split('.')[2] ?? null;
 }
 
-// Only http(s) IRIs without characters that could break out of an IRI in Turtle or N-Triples are written.
-export const SAFE_IRI = /^https?:\/\/[^<>"{}|^`\\\x00-\x20]+$/;
+export { SAFE_IRI };
 
 export const basePuri = (objectId) => `${ID_BASE}/${objectId}`;
 export const versionPuri = (objectId, versieId) => `${ID_BASE}/${objectId}/${versieId}`;
@@ -129,7 +129,7 @@ function applyAttributes(parsed, attributes, { skip, compare, report }) {
   for (const { cls } of attributes) counts.set(cls, (counts.get(cls) ?? 0) + 1);
   const duplicates = new Set();
   for (const { cls, oude, nieuwe } of attributes) {
-    const def = cls === null ? undefined : MAPPING[cls];
+    const def = cls === null ? undefined : Object.hasOwn(MAPPING, cls) ? MAPPING[cls] : undefined;
     if (!def || skip.has(cls)) continue;
     if (counts.get(cls) > 1) {
       if (!duplicates.has(cls)) report(REPORT.duplicateAttribute, def.naam);

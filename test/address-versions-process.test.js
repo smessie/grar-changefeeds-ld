@@ -288,6 +288,28 @@ test('a status that is not an IRI is invalid-value and leaves status unchanged',
   assert.deepStrictEqual(valuesOf(store.getState('9'), ADRES + 'Adres.status'), [STATUS]);
 });
 
+test('an IRI with whitespace is invalid-value and does not clear the stored value', async () => {
+  const POST = 'https://data.vlaanderen.be/id/postinfo/9000';
+  const bad = structuredClone(update(2, SAME));
+  bad.data.attributen = [{ naam: 'heeftPostinfo', oudeWaarde: POST, nieuweWaarde: 'https://x/a b' }];
+  const { store, runId } = await run(await eventsToRdf([create([{ naam: 'heeftPostinfo', oudeWaarde: null, nieuweWaarde: POST }]), bad]));
+  assert.deepStrictEqual(store.reports(runId).map((r) => [r.kind, r.ceId, r.detail]), [
+    ['invalid-value', '2', 'values not applied: heeftPostinfo'],
+  ]);
+  assert.deepStrictEqual(valuesOf(store.getState('9'), ADRES + 'heeftPostinfo'), [POST]);
+});
+
+test('a failed context lookup is reported and leaves the event unprocessed', async () => {
+  const [e] = await eventsToRdf([{ ...edgeJson[1], id: '43' }]);
+  const failed = { ...e, warnings: ['schema https://x/s.json: HTTP 503'] };
+  const { store, runId, result } = await run([failed]);
+  const reports = store.reports(runId);
+  assert.deepStrictEqual(reports.map((r) => r.kind), ['no-payload-context']);
+  assert.match(reports[0].detail, /HTTP 503/);
+  assert.strictEqual(store.isProcessed(43), false);
+  assert.strictEqual(result.skipped, 0);
+});
+
 test('attributes without a mapping are reported as unmapped-attribute', async () => {
   const { store, runId } = await run(
     await eventsToRdf([
