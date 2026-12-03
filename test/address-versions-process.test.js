@@ -77,7 +77,7 @@ test('backfill from history', async () => {
     calls++;
     return history;
   };
-  const { store, runId, result } = await run([last], { loadHistory });
+  const { store, runId, result } = await run([last], { bootstrap: true, loadHistory });
   assert.strictEqual(result.members, 31);
   assert.strictEqual(calls, 1);
   assert.deepStrictEqual(store.reports(runId), []);
@@ -95,7 +95,7 @@ test('backfill failure reports and carries on', async () => {
   const loadHistory = async () => {
     throw new Error('boom');
   };
-  const { store, runId, result } = await run([history.at(-1), other], { loadHistory });
+  const { store, runId, result } = await run([history.at(-1), other], { bootstrap: true, loadHistory });
   const kinds = store.reports(runId).map((r) => r.kind);
   assert.ok(kinds.includes('backfill-failed'));
   assert.ok(kinds.includes('unknown-object'));
@@ -103,7 +103,10 @@ test('backfill failure reports and carries on', async () => {
 });
 
 test('history not starting with a create is reported', async () => {
-  const { store, runId } = await run([history.at(-1)], { loadHistory: async () => history.slice(1) });
+  const { store, runId } = await run([history.at(-1)], {
+    bootstrap: true,
+    loadHistory: async () => history.slice(1),
+  });
   const report = store.reports(runId).find((r) => r.kind === 'history-not-starting-with-create');
   assert.ok(report);
   assert.match(report.detail, /^history starts with basisregisters\.address\.\w+\.v1, not a create$/);
@@ -212,12 +215,13 @@ test('last event first without loadHistory, then the full history', async () => 
 test('a failed backfill is retried in a later call', async () => {
   const last = history.at(-1);
   const { store } = await run([last], {
+    bootstrap: true,
     loadHistory: async () => {
       throw new Error('boom');
     },
   });
   assert.strictEqual(store.isProcessed(last.sourceId), false);
-  const { runId, result } = await run([last], { loadHistory: async () => history }, store);
+  const { runId, result } = await run([last], { bootstrap: true, loadHistory: async () => history }, store);
   assert.strictEqual(result.members, 31);
   assert.deepStrictEqual(store.reports(runId), []);
   assert.strictEqual(snapshot(store).length, 31);
@@ -455,4 +459,25 @@ test('--repair with a history that gives no state leaves the stored state alone'
   ]);
   assert.ok(!store.reports(runId).some((r) => r.kind === 'state-repaired'));
   assert.deepStrictEqual(snapshot(store), snapshot(plain.store));
+});
+
+test('--repair alone does not backfill an unknown address', async () => {
+  const loadHistory = counting(history);
+  const { store, runId, result } = await run([history.at(-1)], { repair: true, loadHistory });
+  assert.strictEqual(loadHistory.calls, 0);
+  assert.deepStrictEqual(store.reports(runId).map((r) => r.kind), ['unknown-object']);
+  assert.strictEqual(result.members, 0);
+});
+
+test('--bootstrap and --repair on one address load the history once', async () => {
+  const full = await run(history);
+  const loadHistory = counting(history);
+  const input = [ascending[10], ascending[12]];
+  const { store, runId } = await run(input, { bootstrap: true, repair: true, loadHistory });
+  assert.strictEqual(loadHistory.calls, 1);
+  const repaired = store.reports(runId).filter((r) => r.kind === 'state-repaired');
+  assert.deepStrictEqual(repaired.map((r) => [r.ceId, r.detail]), [
+    [ascending[12].sourceId, 'state rebuilt from history; 1 missed events written'],
+  ]);
+  assert.deepStrictEqual(snapshot(store), snapshot(full.store).slice(0, 13));
 });

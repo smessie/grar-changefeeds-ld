@@ -102,7 +102,11 @@ export function historyStartReport(rdfEvents, objectId, isProcessed) {
   };
 }
 
-export async function processEvents(store, rdfEvents, { runId, loadHistory, repair: repairOn = false } = {}) {
+export async function processEvents(
+  store,
+  rdfEvents,
+  { runId, loadHistory, bootstrap = false, repair: repairOn = false } = {},
+) {
   const counts = { applied: 0, skipped: 0, alreadyProcessed: 0, members: 0 };
   const histories = new Map();
 
@@ -293,6 +297,7 @@ export async function processEvents(store, rdfEvents, { runId, loadHistory, repa
   for (const event of valid) {
     const kind = kindOf(event.fields.type);
     if (
+      bootstrap &&
       loadHistory &&
       (kind === 'update' || kind === 'delete') &&
       !store.isProcessed(event.fields.ceId) &&
