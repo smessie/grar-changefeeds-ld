@@ -210,6 +210,19 @@ test('a value of the wrong term type is reported and not applied', async () => {
   assert.deepEqual(state.quads, s0.quads);
 });
 
+test('a wrong-typed nieuwe with a stale oude reports the mismatch, then invalid-value, and is not applied', async () => {
+  const s0 = (await apply(null, ev(1, 'create', '5', 'v1', [['huisnummer', null, '9']]))).state;
+  const { state, reports } = await apply(s0, ev(2, 'update', '5', 'v2', [['huisnummer', '7', 10]]));
+  assert.deepEqual(
+    reports.map((r) => [r.kind, r.detail]),
+    [
+      ['oudeWaarde-mismatch', 'huisnummer: expected ["7"], current ["9"]'],
+      ['invalid-value', 'values not applied: huisnummer'],
+    ],
+  );
+  assert.deepEqual(state.quads, s0.quads);
+});
+
 test('skip leaves the named classes untouched', async () => {
   const s0 = (await apply(null, ev(1, 'create', '5', 'v1', [['huisnummer', null, '9']]))).state;
   const { state, reports } = await apply(

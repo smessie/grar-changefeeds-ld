@@ -133,10 +133,6 @@ function applyAttributes(parsed, attributes, { skip, compare, report }) {
       duplicates.add(cls);
       continue;
     }
-    if (!nieuwe.every(MATCHES[def.expect])) {
-      report(REPORT.invalidValue, `values not applied: ${def.naam}`);
-      continue;
-    }
     const map = def.on === 'position' ? parsed.position : parsed.address;
     if (compare) {
       const expected = keysOf(oude);
@@ -147,6 +143,10 @@ function applyAttributes(parsed, attributes, { skip, compare, report }) {
           `${def.naam}: expected [${expected.join(', ')}], current [${current.join(', ')}]`,
         );
       }
+    }
+    if (!nieuwe.every(MATCHES[def.expect])) {
+      report(REPORT.invalidValue, `values not applied: ${def.naam}`);
+      continue;
     }
     if (nieuwe.length) map.set(def.predicate, [...nieuwe]);
     else map.delete(def.predicate);
