@@ -350,3 +350,109 @@ test('historyStartReport ignores invalid ids and fully processed histories', asy
   assert.strictEqual(historyStartReport(withJunk, '200357', store.isProcessed), null);
   store.close();
 });
+
+// --repair. Event #n is the n-th event of the 200357 history in ascending ce:id order.
+const ascending = [...history].sort((a, b) => Number(a.sourceId) - Number(b.sourceId));
+const without = (...positions) => ascending.filter((_, i) => !positions.includes(i + 1));
+const counting = (events) => {
+  const loader = async () => {
+    loader.calls++;
+    return events;
+  };
+  loader.calls = 0;
+  return loader;
+};
+const kindsAt = (store, runId, ceId) =>
+  store.reports(runId).filter((r) => r.ceId === ceId).map((r) => r.kind);
+
+test('--repair writes the missed event and rebuilds the state', async () => {
+  const full = await run(history);
+  const loadHistory = counting(history);
+  const { store, runId } = await run(without(10), { repair: true, loadHistory });
+  assert.strictEqual(loadHistory.calls, 1);
+  const eleventh = ascending[10].sourceId;
+  const repaired = store.reports(runId).filter((r) => r.kind === 'state-repaired');
+  assert.deepStrictEqual(repaired, [
+    {
+      kind: 'state-repaired',
+      ceId: eleventh,
+      objectId: '200357',
+      detail: 'state rebuilt from history; 1 missed events written',
+    },
+  ]);
+  assert.deepStrictEqual(
+    [...new Set(store.reports(runId).map((r) => r.kind))].sort(),
+    ['oudeWaarde-mismatch', 'state-repaired'],
+  );
+  assert.ok(store.isProcessed(ascending[9].sourceId));
+  assert.deepStrictEqual(store.getState('200357'), full.store.getState('200357'));
+  assert.deepStrictEqual(snapshot(store), snapshot(full.store));
+});
+
+test('--repair loads the history once for two mismatches of one address', async () => {
+  const full = await run(history);
+  const loadHistory = counting(history);
+  const { store, runId } = await run(without(10, 20), { repair: true, loadHistory });
+  assert.strictEqual(loadHistory.calls, 1);
+  const repaired = store.reports(runId).filter((r) => r.kind === 'state-repaired');
+  assert.deepStrictEqual(repaired.map((r) => r.ceId), [ascending[10].sourceId, ascending[20].sourceId]);
+  assert.ok(repaired.every((r) => r.detail === 'state rebuilt from history; 1 missed events written'));
+  assert.deepStrictEqual(snapshot(store), snapshot(full.store));
+});
+
+test('--repair with a history that disagrees reports the mismatch again and terminates', async () => {
+  const plain = await run(without(10));
+  const eleventh = ascending[10].sourceId;
+  const once = kindsAt(plain.store, plain.runId, eleventh);
+  assert.ok(once.length > 0 && once.every((k) => k === 'oudeWaarde-mismatch'));
+
+  const loadHistory = counting(without(10));
+  const { store, runId } = await run(without(10), { repair: true, loadHistory });
+  assert.strictEqual(loadHistory.calls, 1);
+  const kinds = kindsAt(store, runId, eleventh);
+  assert.strictEqual(kinds.filter((k) => k === 'oudeWaarde-mismatch').length, 2 * once.length);
+  assert.deepStrictEqual(kinds.filter((k) => k === 'state-repaired'), ['state-repaired']);
+  assert.strictEqual(
+    store.reports(runId).find((r) => r.kind === 'state-repaired').detail,
+    'state rebuilt from history; 0 missed events written',
+  );
+  assert.deepStrictEqual(snapshot(store), snapshot(plain.store));
+});
+
+test('without --repair a mismatch is reported and applied, and no history is loaded', async () => {
+  const plain = await run(without(10));
+  const loadHistory = counting(history);
+  const { store, runId } = await run(without(10), { loadHistory });
+  assert.strictEqual(loadHistory.calls, 0);
+  assert.deepStrictEqual(store.reports(runId), plain.store.reports(plain.runId).map((r) => ({ ...r })));
+  assert.ok(store.reports(runId).every((r) => r.kind === 'oudeWaarde-mismatch'));
+  assert.ok(!store.isProcessed(ascending[9].sourceId));
+  assert.ok(store.isProcessed(ascending[10].sourceId));
+  assert.deepStrictEqual(snapshot(store), snapshot(plain.store));
+});
+
+test('--repair with a failing loader reports backfill-failed and applies as today', async () => {
+  const plain = await run(without(10));
+  const { store, runId } = await run(without(10), {
+    repair: true,
+    loadHistory: async () => {
+      throw new Error('boom');
+    },
+  });
+  const kinds = store.reports(runId).map((r) => r.kind);
+  assert.deepStrictEqual(kinds.filter((k) => k === 'backfill-failed'), ['backfill-failed']);
+  assert.ok(!kinds.includes('state-repaired'));
+  assert.deepStrictEqual(snapshot(store), snapshot(plain.store));
+});
+
+test('--repair with a history that gives no state leaves the stored state alone', async () => {
+  const plain = await run(without(10));
+  const updatesOnly = ascending.slice(1);
+  const { store, runId } = await run(without(10), { repair: true, loadHistory: async () => updatesOnly });
+  const failed = store.reports(runId).filter((r) => r.kind === 'backfill-failed');
+  assert.deepStrictEqual(failed.map((r) => r.detail), [
+    `history gives no state before event ${ascending[10].sourceId}`,
+  ]);
+  assert.ok(!store.reports(runId).some((r) => r.kind === 'state-repaired'));
+  assert.deepStrictEqual(snapshot(store), snapshot(plain.store));
+});

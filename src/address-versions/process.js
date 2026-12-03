@@ -102,7 +102,7 @@ export function historyStartReport(rdfEvents, objectId, isProcessed) {
   };
 }
 
-export async function processEvents(store, rdfEvents, { runId, loadHistory } = {}) {
+export async function processEvents(store, rdfEvents, { runId, loadHistory, repair: repairOn = false } = {}) {
   const counts = { applied: 0, skipped: 0, alreadyProcessed: 0, members: 0 };
   const histories = new Map();
 
@@ -126,6 +126,45 @@ export async function processEvents(store, rdfEvents, { runId, loadHistory } = {
     counts.skipped++;
   };
 
+  // Apply one valid event on prev and write its member, reports and processed mark (no state).
+  // Call inside a transaction.
+  const commit = ({ rdf, fields }, prev) => {
+    const { ceId, objectId } = fields;
+    const dropped = droppedOf(rdf, fields);
+    const result = applyEvent(prev, fields, { skip: dropped.skip });
+    const reports = [...result.reports];
+    if (result.member) {
+      const old = store.putMember(result.member, runId);
+      if (old && old.ceId !== result.member.ceId) {
+        reports.push({
+          kind: REPORT.versieIdCollision,
+          ceId,
+          objectId,
+          detail: `${result.member.puri} already written by event ${old.ceId}; replaced by event ${result.member.ceId}`,
+        });
+      }
+      for (const naam of dropped.invalid) {
+        reports.push({ kind: REPORT.invalidValue, ceId, objectId, detail: `values not applied: ${naam}` });
+      }
+      if (dropped.unmapped.length > 0) {
+        reports.push({
+          kind: REPORT.unmappedAttribute,
+          ceId,
+          objectId,
+          detail: `unmapped attributes: ${dropped.unmapped.join(', ')}`,
+        });
+      }
+      counts.members++;
+    }
+    for (const r of reports) store.addReport(runId, r);
+    // An unknown object may become known later (full history, --bootstrap): keep it unprocessed.
+    const unknownOnly = result.skipped && result.reports.every((r) => r.kind === REPORT.unknownObject);
+    if (!unknownOnly) store.markProcessed(ceId, runId);
+    if (result.skipped) counts.skipped++;
+    else counts.applied++;
+    return result;
+  };
+
   // Skip processed ids and apply one valid event (synchronous store work only).
   const applyOne = ({ rdf, fields }) => {
     const { ceId, objectId } = fields;
@@ -146,60 +185,38 @@ export async function processEvents(store, rdfEvents, { runId, loadHistory } = {
       return;
     }
     store.transaction(() => {
-      const dropped = droppedOf(rdf, fields);
       const prev = store.getState(objectId);
-      const result = applyEvent(prev, fields, { skip: dropped.skip });
-      const reports = [...result.reports];
+      const result = commit({ rdf, fields }, prev);
       if (result.state !== prev && result.state) store.putState(objectId, result.state, ceId);
-      if (result.member) {
-        const old = store.putMember(result.member, runId);
-        if (old && old.ceId !== result.member.ceId) {
-          reports.push({
-            kind: REPORT.versieIdCollision,
-            ceId,
-            objectId,
-            detail: `${result.member.puri} already written by event ${old.ceId}; replaced by event ${result.member.ceId}`,
-          });
-        }
-        for (const naam of dropped.invalid) {
-          reports.push({ kind: REPORT.invalidValue, ceId, objectId, detail: `values not applied: ${naam}` });
-        }
-        if (dropped.unmapped.length > 0) {
-          reports.push({
-            kind: REPORT.unmappedAttribute,
-            ceId,
-            objectId,
-            detail: `unmapped attributes: ${dropped.unmapped.join(', ')}`,
-          });
-        }
-        counts.members++;
-      }
-      for (const r of reports) store.addReport(runId, r);
-      // An unknown object may become known later (full history, --bootstrap): keep it unprocessed.
-      const unknownOnly =
-        result.skipped && result.reports.every((r) => r.kind === REPORT.unknownObject);
-      if (!unknownOnly) store.markProcessed(ceId, runId);
-      if (result.skipped) counts.skipped++;
-      else counts.applied++;
     });
+  };
+
+  // The history of an address as RdfEvent[], loaded at most once per run (shared by backfill and
+  // repair); null when loading failed, which is reported once.
+  const historyOf = async (objectId, ceId) => {
+    if (!histories.has(objectId)) {
+      let history = null;
+      try {
+        history = await loadHistory(objectId);
+      } catch (err) {
+        reportNow({
+          kind: REPORT.backfillFailed,
+          ceId,
+          objectId,
+          detail: `history fetch failed: ${err?.message ?? err}`,
+        });
+      }
+      histories.set(objectId, { history, backfilled: false });
+    }
+    return histories.get(objectId).history;
   };
 
   const backfill = async ({ fields }) => {
     const { objectId, ceId } = fields;
-    if (histories.has(objectId)) return;
-    histories.set(objectId, true);
-    let history;
-    try {
-      history = await loadHistory(objectId);
-    } catch (err) {
-      reportNow({
-        kind: REPORT.backfillFailed,
-        ceId,
-        objectId,
-        detail: `history fetch failed: ${err?.message ?? err}`,
-      });
-      return;
-    }
+    const history = await historyOf(objectId, ceId);
+    const entry = histories.get(objectId);
+    if (history === null || entry.backfilled) return;
+    entry.backfilled = true;
     const start = historyStartReport(history, objectId, store.isProcessed);
     if (start) reportNow(start);
     for (const h of validSorted(history)) {
@@ -207,6 +224,62 @@ export async function processEvents(store, rdfEvents, { runId, loadHistory } = {
       if (h.fields.objectId !== objectId || store.isProcessed(h.fields.ceId)) continue;
       applyOne(h);
     }
+  };
+
+  // --repair: an update whose oudeWaarde does not match the state of a live, known address rebuilds
+  // that state from the history (replayed from null), writes the missed versions, then is applied as usual.
+  const repair = async ({ rdf, fields }) => {
+    const { objectId, ceId } = fields;
+    const prev = store.getState(objectId);
+    if (prev === null || prev.deleted) return;
+    const last = store.lastCeId(objectId);
+    if (last !== null && Number(ceId) < last) return;
+    const dry = applyEvent(prev, fields, { skip: droppedOf(rdf, fields).skip });
+    const mismatches = dry.reports.filter((r) => r.kind === REPORT.oudeWaardeMismatch);
+    if (mismatches.length === 0) return;
+    const history = await historyOf(objectId, ceId);
+    if (history === null) return;
+
+    let state = null;
+    let lastReplayed = null;
+    const replayed = [];
+    for (const h of validSorted(history)) {
+      if (Number(h.fields.ceId) >= Number(ceId)) break;
+      if (h.fields.objectId !== objectId) continue;
+      const before = state;
+      state = applyEvent(state, h.fields, { skip: droppedOf(h.rdf, h.fields).skip }).state;
+      lastReplayed = h.fields.ceId;
+      replayed.push({ event: h, before });
+    }
+    if (state === null) {
+      reportNow({
+        kind: REPORT.backfillFailed,
+        ceId,
+        objectId,
+        detail: `history gives no state before event ${ceId}`,
+      });
+      return;
+    }
+
+    store.transaction(() => {
+      for (const r of mismatches) store.addReport(runId, r);
+    });
+    let written = 0;
+    for (const { event, before } of replayed) {
+      if (store.isProcessed(event.fields.ceId)) continue;
+      store.transaction(() => {
+        if (commit(event, before).member) written++;
+      });
+    }
+    store.transaction(() => {
+      store.putState(objectId, state, lastReplayed);
+      store.addReport(runId, {
+        kind: REPORT.stateRepaired,
+        ceId,
+        objectId,
+        detail: `state rebuilt from history; ${written} missed events written`,
+      });
+    });
   };
 
   const valid = [];
@@ -226,6 +299,9 @@ export async function processEvents(store, rdfEvents, { runId, loadHistory } = {
       store.getState(event.fields.objectId) === null
     ) {
       await backfill(event);
+    }
+    if (repairOn && loadHistory && kind === 'update' && !store.isProcessed(event.fields.ceId)) {
+      await repair(event);
     }
     applyOne(event);
   }

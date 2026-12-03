@@ -96,3 +96,7 @@ test('an unknown --simulate mode shows usage', () => {
   assert.equal(res.status, 1);
   assert.match(res.stderr, /Usage/);
 });
+
+test('the usage lists --repair', () => {
+  assert.match(run([]).stderr, /--repair/);
+});

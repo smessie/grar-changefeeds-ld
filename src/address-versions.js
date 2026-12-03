@@ -121,7 +121,8 @@ try {
   }
   const total = await processEvents(store, events, {
     runId,
-    loadHistory: opts.bootstrap ? historyRdf : undefined,
+    loadHistory: opts.bootstrap || opts.repair ? historyRdf : undefined,
+    repair: opts.repair,
   });
 
   let verify;
