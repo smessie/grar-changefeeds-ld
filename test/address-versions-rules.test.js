@@ -210,6 +210,18 @@ test('a value of the wrong term type is reported and not applied', async () => {
   assert.deepEqual(state.quads, s0.quads);
 });
 
+test('an IRI value that is not http(s) is reported as invalid-value and not applied', async () => {
+  const inGebruik = 'https://data.vlaanderen.be/id/concept/adresstatus/inGebruik';
+  const s0 = (await apply(null, ev(1, 'create', '5', 'v1', [['status', null, inGebruik]]))).state;
+  const { state, reports } = await apply(s0, ev(2, 'update', '5', 'v2', [['status', inGebruik, 'javascript:x']]));
+  assert.deepEqual(
+    reports.map((r) => [r.kind, r.detail]),
+    [['invalid-value', 'values not applied: status']],
+  );
+  assert.deepEqual(onAddress(state, '5', STATUS).map((o) => o.value), [inGebruik]);
+  assert.deepEqual(state.quads, s0.quads);
+});
+
 test('a wrong-typed nieuwe with a stale oude reports the mismatch, then invalid-value, and is not applied', async () => {
   const s0 = (await apply(null, ev(1, 'create', '5', 'v1', [['huisnummer', null, '9']]))).state;
   const { state, reports } = await apply(s0, ev(2, 'update', '5', 'v2', [['huisnummer', '7', 10]]));

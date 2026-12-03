@@ -1,5 +1,5 @@
 import { DataFactory } from 'n3';
-import { basePuri } from './rules.js';
+import { basePuri, SAFE_IRI } from './rules.js';
 import { PREFIXES } from './prefixes.js';
 
 const { namedNode, blankNode, literal, quad } = DataFactory;
@@ -15,7 +15,6 @@ const P = PREFIXES;
 const nn = (iri) => namedNode(iri);
 const str = (v) => literal(v, nn(P.xsd + 'string'));
 const dateTime = (v) => literal(v, nn(P.xsd + 'dateTime'));
-const SAFE_IRI = /^https?:\/\/[^<>"{}|^`\\\x00-\x20]+$/;
 const isIri = (v) => typeof v === 'string' && SAFE_IRI.test(v);
 
 export function memberQuads(record) {
@@ -50,6 +49,9 @@ export function memberQuads(record) {
   const base = basePuri(objectId);
   const blank = (t) => (t.termType === 'BlankNode' ? blankNode(`b${ceId}_${t.value}`) : t);
   for (const x of quads) {
+    if (x.object.termType === 'NamedNode' && !isIri(x.object.value)) {
+      throw new Error(`unsafe IRI ${JSON.stringify(x.object.value)} in the state of ${objectId}`);
+    }
     const subject = x.subject.termType === 'NamedNode' && x.subject.value === base ? s : blank(x.subject);
     q.push(quad(subject, x.predicate, blank(x.object)));
   }

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { DataFactory } from 'n3';
 import { applyEvent, basePuri } from '../src/address-versions/rules.js';
 import { eventToRdf } from '../src/event-rdf.js';
 import { readEvent } from '../src/address-versions/event-fields.js';
@@ -83,6 +84,16 @@ test('memberQuads refuses an unsafe subject or a non-numeric objectId', async ()
   const last = await lastMember();
   assert.throws(() => memberQuads({ ...last, puri: 'https://e.x/a> <b' }), /IRI/);
   assert.throws(() => memberQuads({ ...last, objectId: '1/x' }), /objectId/);
+});
+
+test('memberQuads refuses an unsafe IRI object in the state quads', async () => {
+  const last = await lastMember();
+  const unsafe = DataFactory.quad(
+    DataFactory.namedNode(basePuri(last.objectId)),
+    DataFactory.namedNode(PREFIXES.adres + 'Adres.status'),
+    DataFactory.namedNode('javascript:x'),
+  );
+  assert.throws(() => memberQuads({ ...last, quads: [...last.quads, unsafe] }), /unsafe IRI/);
 });
 
 test('the position and geometry nodes are relabelled per event, the base subject per version', async () => {

@@ -45,12 +45,15 @@ export function kindOf(type) {
   return type.split('.')[2] ?? null;
 }
 
+// Only http(s) IRIs without characters that could break out of an IRI in Turtle or N-Triples are written.
+export const SAFE_IRI = /^https?:\/\/[^<>"{}|^`\\\x00-\x20]+$/;
+
 export const basePuri = (objectId) => `${ID_BASE}/${objectId}`;
 export const versionPuri = (objectId, versieId) => `${ID_BASE}/${objectId}/${versieId}`;
 
 const isLiteralOf = (v, datatype) => v.termType === 'Literal' && !v.language && v.datatype?.value === datatype;
 const MATCHES = {
-  iri: (v) => v.termType === 'NamedNode',
+  iri: (v) => v.termType === 'NamedNode' && SAFE_IRI.test(v.value),
   string: (v) => isLiteralOf(v, P.xsd + 'string'),
   boolean: (v) => isLiteralOf(v, P.xsd + 'boolean'),
   point: (v) => v.termType === 'Point' && isLiteralOf(v.gml, GML_LITERAL),
