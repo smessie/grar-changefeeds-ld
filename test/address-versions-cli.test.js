@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Parser } from 'n3';
+import { Parser, Writer } from 'n3';
 
 const run = (args) =>
   spawnSync(
@@ -62,4 +62,37 @@ test('several inputs are read in one ordered pass', () => {
   const summary = JSON.parse(res.stdout);
   assert.equal(summary.members, 31);
   assert.deepEqual(summary.reports, {});
+});
+
+test('--simulate x-jsonld-context finds the known schema and reports the unknown one', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'av-cli-'));
+  const res = run([
+    '--file', 'fixtures/adres-edge.json', '--simulate', 'x-jsonld-context',
+    '--db', join(dir, 'b.sqlite'), '--out', dir,
+  ]);
+  assert.equal(res.status, 0, res.stderr);
+  const summary = JSON.parse(res.stdout);
+  assert.deepEqual(summary.reports, { 'invalid-id': 1, 'no-payload-context': 1 });
+  assert.deepEqual(summary.discovery, { 'x-jsonld-context': 1, none: 1 });
+});
+
+test('--simulate x-jsonld-context writes the same N-Triples as the local table', () => {
+  const nt = (extra) => {
+    const dir = mkdtempSync(join(tmpdir(), 'av-cli-'));
+    const res = run(['--file', input, '--all', '--db', join(dir, 'b.sqlite'), '--out', dir, ...extra]);
+    assert.equal(res.status, 0, res.stderr);
+    const quads = new Parser({ blankNodePrefix: '' }).parse(
+      readFileSync(join(dir, 'address-versions-all.ttl'), 'utf8'),
+    );
+    return new Writer({ format: 'N-Triples' }).quadsToString(quads).split('\n').filter(Boolean).sort();
+  };
+  const local = nt([]);
+  assert.ok(local.length > 0);
+  assert.deepEqual(nt(['--simulate', 'x-jsonld-context']), local);
+});
+
+test('an unknown --simulate mode shows usage', () => {
+  const res = run(['--file', input, '--simulate', 'foo']);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /Usage/);
 });

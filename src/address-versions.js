@@ -6,6 +6,9 @@ import { openStore } from './address-versions/store.js';
 import { processEvents, historyStartReport } from './address-versions/process.js';
 import { writeTurtle } from './address-versions/export.js';
 import { verifyEntry } from './address-versions/verify.js';
+import { eventsToRdf } from './event-rdf.js';
+import { createResolver, fetchSchema } from './discover.js';
+import { SIMULATIONS, simulatedResolver } from './simulate.js';
 
 const USAGE = `Usage:
   node src/address-versions.js [options] (--file <events.json>... | --pages <pagina>... | --address <objectId>...)
@@ -14,15 +17,29 @@ Options:
   --out <dir>              output directory (default out)
   --bootstrap              fetch the history of an address when its create event is not in the input
   --all                    export all members, not only those of this run
+  --repair                 rebuild the state from the address history on an oudeWaarde mismatch
   --verify <objectId>...   compare the stored state with the register's address detail
+  --simulate <${SIMULATIONS.join('|')}>
+                           find payload contexts as if GRAR had adopted that option
 Fetching (--pages, --address, --bootstrap, --verify) needs GRAR_API_KEY.`;
 
 const MULTI = new Set(['--file', '--pages', '--address', '--verify']);
-const SINGLE = new Set(['--db', '--out']);
-const FLAGS = new Set(['--bootstrap', '--all']);
+const SINGLE = new Set(['--db', '--out', '--simulate']);
+const FLAGS = new Set(['--bootstrap', '--all', '--repair']);
 
 function parseArgs(argv) {
-  const opts = { db: 'out/address-versions.sqlite', out: 'out', bootstrap: false, all: false, file: [], pages: [], address: [], verify: [] };
+  const opts = {
+    db: 'out/address-versions.sqlite',
+    out: 'out',
+    simulate: null,
+    bootstrap: false,
+    all: false,
+    repair: false,
+    file: [],
+    pages: [],
+    address: [],
+    verify: [],
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (FLAGS.has(arg)) opts[arg.slice(2)] = true;
@@ -37,6 +54,7 @@ function parseArgs(argv) {
       opts[arg.slice(2)].push(...values);
     } else return null;
   }
+  if (opts.simulate !== null && !SIMULATIONS.includes(opts.simulate)) return null;
   return opts.file.length + opts.pages.length + opts.address.length ? opts : null;
 }
 
@@ -56,31 +74,45 @@ const fail = (label, e) => {
   process.exitCode = 1;
 };
 
+// With --simulate, every input uses the simulated resolver. Without, a local file uses the local
+// table only; live input tries the schema's x-jsonld-context first, as feed A does.
+const simulated = opts.simulate ? simulatedResolver(opts.simulate) : null;
+const fileResolver = simulated ?? createResolver();
+const liveResolver = simulated ?? createResolver({ loadSchema: fetchSchema });
+const pageResolver = (page) =>
+  simulated ?? createResolver({ linkHeader: page.link, base: page.url, loadSchema: fetchSchema });
+
+const historyRdf = async (id) => eventsToRdf(await fetchHistory(id), { resolve: liveResolver });
+
 try {
-  // Collect the events of all inputs first, then apply them in one ordered pass.
+  // Convert the events of all inputs to RDF first, then apply them in one ordered pass.
   const events = [];
-  const collect = (list) => {
+  const discovery = {};
+  const collect = async (list, resolve) => {
     if (!Array.isArray(list)) throw new Error('expected a JSON array of events');
-    events.push(...list);
+    const rdf = await eventsToRdf(list, { resolve });
+    for (const e of rdf) discovery[e.via ?? 'none'] = (discovery[e.via ?? 'none'] ?? 0) + 1;
+    events.push(...rdf);
+    return rdf;
   };
   for (const path of opts.file) {
     try {
-      collect(loadJson(path));
+      await collect(loadJson(path), fileResolver);
     } catch (e) {
       fail(`file ${path}`, e);
     }
   }
   for (const pagina of opts.pages) {
     try {
-      collect((await fetchPageWithHeaders('adressen', pagina)).events);
+      const page = await fetchPageWithHeaders('adressen', pagina);
+      await collect(page.events, pageResolver(page));
     } catch (e) {
       fail(`pagina ${pagina}`, e);
     }
   }
   for (const id of opts.address) {
     try {
-      const history = await fetchHistory(id);
-      collect(history);
+      const history = await collect(await fetchHistory(id), liveResolver);
       const report = historyStartReport(history, id, store.isProcessed);
       if (report) store.transaction(() => store.addReport(runId, report));
     } catch (e) {
@@ -89,7 +121,7 @@ try {
   }
   const total = await processEvents(store, events, {
     runId,
-    loadHistory: opts.bootstrap ? fetchHistory : undefined,
+    loadHistory: opts.bootstrap ? historyRdf : undefined,
   });
 
   let verify;
@@ -119,7 +151,7 @@ try {
   for (const r of reportDetails) reports[r.kind] = (reports[r.kind] ?? 0) + 1;
   console.log(
     JSON.stringify(
-      { run: runId, ...total, reports, reportDetails: reportDetails.slice(0, 20), ...(verify && { verify }), output },
+      { run: runId, ...total, discovery, reports, reportDetails: reportDetails.slice(0, 20), ...(verify && { verify }), output },
       null,
       2,
     ),
