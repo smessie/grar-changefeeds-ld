@@ -21,11 +21,11 @@ const busnummer = await payloadToQuads(byId(edge, 'edge-1'));
 const unknown = await payloadToQuads(byId(edge, 'edge-2'));
 
 const withP = (quads, p) => quads.filter((q) => q.predicate.value === p);
-// Attribute nodes (objects of cf:attributen) as { naam, quads-of-node }.
+// The quads of the attribute node (object of cf:attributen) whose naam (mapped to rdf:type cf:<naam>) is `naam`.
 const attr = (res, naam) => {
   for (const a of withP(res.quads, CF + 'attributen')) {
     const own = res.quads.filter((q) => q.subject.equals(a.object));
-    if (own.some((q) => q.predicate.value === CF + 'naam' && q.object.value === naam)) return own;
+    if (own.some((q) => q.predicate.value === RDF_TYPE && q.object.value === CF + naam)) return own;
   }
   assert.fail(`no attribute node ${naam}`);
 };
@@ -62,10 +62,67 @@ test('geometry values become sf:Point nodes with typed gml literals', () => {
   assert.ok(srs.some((v) => v.includes('EPSG/0/3812')));
 });
 
-test('URI-valued strings stay literals (limitation: not IRIs)', () => {
-  const n = withP(attr(create, 'status'), CF + 'nieuweWaarde')[0].object;
-  assert.strictEqual(n.termType, 'Literal');
-  assert.strictEqual(n.value, 'https://data.vlaanderen.be/id/concept/adresstatus/voorgesteld');
+test('naam becomes the rdf:type of the attribute node, so cf:naam is no longer emitted', () => {
+  assert.strictEqual(withP(create.quads, CF + 'naam').length, 0);
+  const types = withP(create.quads, RDF_TYPE).map((q) => q.object.value).filter((v) => v.startsWith(CF)).sort();
+  assert.ok(types.includes(CF + 'heeftStraatnaam'));
+  assert.ok(types.includes(CF + 'positie.geometrie'));
+});
+
+test('URI-valued attributes become IRIs, via the context scoped to their naam', () => {
+  for (const naam of ['status', 'heeftStraatnaam', 'positie.methode', 'positie.specificatie']) {
+    const n = withP(attr(create, naam), CF + 'nieuweWaarde')[0].object;
+    assert.strictEqual(n.termType, 'NamedNode', naam);
+    assert.match(n.value, /^https:\/\/data\.vlaanderen\.be\/id\//);
+  }
+  assert.strictEqual(withP(attr(create, 'status'), CF + 'nieuweWaarde')[0].object.value,
+    'https://data.vlaanderen.be/id/concept/adresstatus/voorgesteld');
+});
+
+test('oudeWaarde of a URI-valued attribute becomes an IRI too', () => {
+  const o = withP(attr(update, 'positie.methode'), CF + 'oudeWaarde')[0].object;
+  assert.strictEqual(o.termType, 'NamedNode');
+});
+
+test('heeftPostinfo becomes an IRI', async () => {
+  const ev = structuredClone(byId(events, '5920031'));
+  ev.data.attributen = [{ naam: 'heeftPostinfo', oudeWaarde: null, nieuweWaarde: 'https://data.vlaanderen.be/id/postinfo/1630' }];
+  const n = withP(attr(await payloadToQuads(ev), 'heeftPostinfo'), CF + 'nieuweWaarde')[0].object;
+  assert.strictEqual(n.termType, 'NamedNode');
+  assert.strictEqual(n.value, 'https://data.vlaanderen.be/id/postinfo/1630');
+});
+
+test('huisnummer and busnummer stay plain strings, with leading zeros kept', async () => {
+  const ev = structuredClone(byId(events, '5920031'));
+  ev.data.attributen = [
+    { naam: 'huisnummer', oudeWaarde: null, nieuweWaarde: '007' },
+    { naam: 'busnummer', oudeWaarde: null, nieuweWaarde: '001' },
+  ];
+  const res = await payloadToQuads(ev);
+  for (const [naam, value] of [['huisnummer', '007'], ['busnummer', '001']]) {
+    const n = withP(attr(res, naam), CF + 'nieuweWaarde')[0].object;
+    assert.strictEqual(n.termType, 'Literal');
+    assert.strictEqual(n.value, value);
+    assert.strictEqual(n.datatype.value, XSD + 'string');
+  }
+  assert.deepStrictEqual(res.dropped, []);
+});
+
+test('an unknown naam is reported as naam:<value>; its values stay literals and its node is untyped', async () => {
+  const ev = structuredClone(byId(events, '5920031'));
+  ev.data.attributen = [{ naam: 'onbekend', oudeWaarde: null, nieuweWaarde: 'https://data.vlaanderen.be/id/x/1' }];
+  const res = await payloadToQuads(ev);
+  assert.deepStrictEqual(res.dropped, ['naam:onbekend']);
+  const [a] = withP(res.quads, CF + 'attributen');
+  const own = res.quads.filter((q) => q.subject.equals(a.object));
+  assert.strictEqual(withP(own, RDF_TYPE).length, 0);
+  assert.strictEqual(withP(own, CF + 'nieuweWaarde')[0].object.termType, 'Literal');
+});
+
+test('an embedded @context inside an attribute is refused', async () => {
+  const ev = structuredClone(byId(events, '5920031'));
+  ev.data.attributen[0]['@context'] = { nieuweWaarde: 'http://evil/p' };
+  await assert.rejects(payloadToQuads(ev), /refusing an embedded @context at data\.attributen\[0\]/);
 });
 
 test('update keeps both oudeWaarde and nieuweWaarde', () => {
@@ -89,7 +146,8 @@ test('null value is silently lost (limitation): busnummer has oudeWaarde only', 
 });
 
 test('payload root is untyped (limitation: context cannot type the root)', () => {
-  assert.strictEqual(withP(create.quads, RDF_TYPE).filter((q) => q.object.value.startsWith(CF)).length, 0);
+  const [root] = withP(create.quads, G + 'lokaleIdentificator').map((q) => q.subject);
+  assert.strictEqual(create.quads.filter((q) => q.subject.equals(root) && q.predicate.value === RDF_TYPE).length, 0);
 });
 
 test('known payload reports no dropped keys', () => {
@@ -144,6 +202,6 @@ test('compact-IRI keys with a prefix defined in the context are not dropped', as
 
 test('inline @context in data cannot redefine protected payload terms', async () => {
   const ev = structuredClone(byId(events, '5920031'));
-  ev.data['@context'] = { naam: 'http://evil/naam' };
+  ev.data['@context'] = { objectId: 'http://evil/id' };
   await assert.rejects(payloadToQuads(ev), /protected/i);
 });

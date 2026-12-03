@@ -27,19 +27,54 @@ Following the CloudEvents model, `data` is treated as a separate payload. It is 
 [v0.1.0 changefeeds context](https://implementatie.data.test-vlaanderen.be/doc/implementatiemodel/basisregisters/changefeeds/v0.1.0/context/basisregisters-changefeeds.jsonld)
 and reuses its IRIs (`https://w3id.org/cloudevents#`,
 `https://implementatie.data.vlaanderen.be/ns/basisregisters/changefeeds#`, `https://data.vlaanderen.be/ns/generiek#`).
-It differs in four ways:
+It differs in five ways:
 
 - `data` is `@json` instead of a nested node.
 - The payload terms moved to `adres-payload.jsonld`, and `objectid` is spelled `objectId`, as in the feed.
 - It declares `@version: 1.1` and `@protected: true`.
 - `oudeWaarde`/`nieuweWaarde` are not coerced to `xsd:string`. This keeps booleans and `Punt` geometries
   (`sf:Point` with a `geo:asGML` literal) intact.
+- `naam` is aliased to `@type`, so each attribute gets its own value types (see below).
+
+### Value types per attribute: `naam` as `@type`
+
+The payload is a list of key-value pairs: `naam`, `oudeWaarde`, `nieuweWaarde`. Which type a value has
+(an IRI, a string) depends on `naam`, and a plain context gives a key one type everywhere.
+JSON-LD 1.1 type-scoped contexts work around this:
+
+- Inside `attributen`, `naam` is an alias for `@type`. `{"naam": "status", …}` becomes a node of type `cf:status`.
+- Each attribute whose value is a URI (`status`, `heeftStraatnaam`, `heeftPostinfo`, `positie.methode`,
+  `positie.specificatie`) has a context scoped to that type, in which `oudeWaarde` and `nieuweWaarde` are `@type: @id`.
+  Their values become IRIs.
+- The other attributes keep their JSON type. `huisnummer` and `busnummer` stay strings (`"001"` is not a number),
+  `officieelToegekend` is an `xsd:boolean`, and `positie.geometrie` is a list of `sf:Point` nodes.
+
+```json
+{ "naam": "status", "oudeWaarde": null, "nieuweWaarde": "https://data.vlaanderen.be/id/concept/adresstatus/voorgesteld" }
+```
+
+```turtle
+[] a cf:status ; cf:nieuweWaarde <https://data.vlaanderen.be/id/concept/adresstatus/voorgesteld> .
+```
+
+Both `oudeWaarde` and `nieuweWaarde` are kept, so a consumer can check the old value against its own state.
+
+The trade-offs:
+
+- **Not semantically clean.** The attribute name becomes a class (`cf:status`) instead of a `cf:naam` literal.
+  These class IRIs are placeholders in the changefeeds namespace, to be decided for the implementation model.
+- **The context lists every attribute.** An attribute that GRAR adds later has no term until the context is updated.
+  Its node stays untyped, its values stay literals, and the harness reports it as `naam:<value>` under `dropped`.
+- **Only the root is protected.** Type-scoped contexts must redefine `oudeWaarde`/`nieuweWaarde`, so the terms inside
+  `attributen` cannot be `@protected`. The harness therefore refuses an `@context` anywhere inside `data` below its root.
 
 ## Finding the payload context
 
 A consumer should be able to find the payload context from `dataschema` alone, without knowing it in advance.
-GRAR supports neither of the following options yet; both are proposals, implemented in [`src/discover.js`](src/discover.js)
-and tried in this order:
+GRAR supports neither of the following options yet. Both are implemented in [`src/discover.js`](src/discover.js)
+and tried in this order.
+
+**Option 1 is the chosen one**. Option 2 stays in the code as the documented alternative.
 
 1. **`x-jsonld-context` in the JSON Schema.** GRAR adds a root-level `x-jsonld-context` keyword (inline context or URL)
    to the schema that `dataschema` points to. This follows the existing convention of
@@ -58,8 +93,10 @@ Schemas are fetched only over https from the basisregisters docs hosts, and cont
 A JSON-LD context only maps names to IRIs. The following needs logic and is left to the feed of
 materialized address versions and its business rules. The tests pin each of these limits.
 
-- **Value types depend on `naam`.** URI values such as `status` and `heeftStraatnaam` stay plain strings.
-- **`naam` is not mapped to OSLO properties.** `"heeftStraatnaam"` remains a literal.
+- **Value types depend on `naam`.** Worked around with `naam` as `@type` (see above), which only covers the attributes
+  the context lists.
+- **`naam` is not mapped to OSLO properties.** An attribute becomes a node of type `cf:heeftStraatnaam`, not a triple
+  `<adres> adres:heeftStraatnaam <straatnaam>`.
 - **Cleared values disappear.** `null` and `[]` are dropped, so "cleared" looks the same as "not mentioned".
 - **No computed IRIs.** The payload root is a blank node, with no link to the event or to the versioned PURI.
 - **Nothing ordered or grouped.** List order is lost, and the two CRS variants of one position become two points.
@@ -89,7 +126,7 @@ staging API, passed only through the environment and sent as the `x-api-key` hea
 GRAR_API_KEY=<your key> node src/cli.js adressen 1 59190
 ```
 
-Demonstrate either discovery option offline, as if GRAR had adopted it. This uses a real copy of GRAR's
+Demonstrate either discovery option offline (option 1, `x-jsonld-context`, is the chosen one), as if GRAR had adopted it. This uses a real copy of GRAR's
 address schema in `fixtures/discovery/` and disables the local table:
 
 ```bash

@@ -11,10 +11,54 @@
     "naamruimte": { "@id": "generiek:naamruimte", "@type": "xsd:anyURI" },
     "versieId": "generiek:versieIdentificator",
     "nisCodes": { "@id": "cf:nisCodes", "@container": "@set" },
-    "attributen": { "@id": "cf:attributen", "@container": "@set" },
-    "naam": "cf:naam",
-    "oudeWaarde": "cf:oudeWaarde",
-    "nieuweWaarde": "cf:nieuweWaarde",
+    "attributen": {
+      "@id": "cf:attributen",
+      "@container": "@set",
+      "@context": {
+        "naam": "@type",
+        "oudeWaarde": "cf:oudeWaarde",
+        "nieuweWaarde": "cf:nieuweWaarde",
+        "status": {
+          "@id": "cf:status",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" }
+          }
+        },
+        "heeftStraatnaam": {
+          "@id": "cf:heeftStraatnaam",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" }
+          }
+        },
+        "heeftPostinfo": {
+          "@id": "cf:heeftPostinfo",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" }
+          }
+        },
+        "positie.methode": {
+          "@id": "cf:positie.methode",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" }
+          }
+        },
+        "positie.specificatie": {
+          "@id": "cf:positie.specificatie",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" }
+          }
+        },
+        "huisnummer": "cf:huisnummer",
+        "busnummer": "cf:busnummer",
+        "officieelToegekend": "cf:officieelToegekend",
+        "positie.geometrie": "cf:positie.geometrie"
+      }
+    },
     "gml": { "@id": "geo:asGML", "@type": "geo:gmlLiteral" },
     "Punt": "sf:Point"
   }

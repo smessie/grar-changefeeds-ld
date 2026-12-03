@@ -5,6 +5,7 @@
 //   B. A Link header on the feed response with an "anchor" naming the schema (RFC 8288 §3.2)
 //      and an extension relation type for "payload context of data following this schema".
 // If neither yields a context, the local PAYLOAD_CONTEXTS table is the fallback.
+// A is the chosen option (sync of 3 Dec 2026); B is kept as the documented alternative.
 import { loadJson, PAYLOAD_CONTEXTS } from './rdf.js';
 
 // Placeholder: no registered link relation means this (IANA checked Dec 2026); the IRI is to be decided.

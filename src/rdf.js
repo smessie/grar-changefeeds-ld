@@ -42,17 +42,18 @@ const ctxCache = new Map();
 const knownKey = (k, terms) => terms.has(k) || (k.includes(':') && terms.has(k.split(':')[0]));
 const ABSOLUTE_IRI = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 
-// Collects key names (at any depth) that have no term in the context, and unmapped
-// "@type" values as "@type:<value>" (neither a term nor an absolute IRI).
+// Collects key names (at any depth) that have no term in the context, and unmapped type values
+// (neither a term nor an absolute IRI) as "<key>:<value>", for "@type" and its aliases (e.g. "naam:onbekend").
 // Other JSON-LD keywords never count; a key with a null value is a known term, not dropped.
-function droppedKeys(value, terms, out = new Set()) {
-  if (Array.isArray(value)) value.forEach((v) => droppedKeys(v, terms, out));
+function droppedKeys(value, info, out = new Set()) {
+  const { terms, typeKeys } = info;
+  if (Array.isArray(value)) value.forEach((v) => droppedKeys(v, info, out));
   else if (value && typeof value === 'object') {
     for (const [k, v] of Object.entries(value)) {
-      if (k === '@type') {
-        for (const t of [v].flat()) if (typeof t === 'string' && !terms.has(t) && !ABSOLUTE_IRI.test(t)) out.add(`@type:${t}`);
+      if (typeKeys.has(k)) {
+        for (const t of [v].flat()) if (typeof t === 'string' && !terms.has(t) && !ABSOLUTE_IRI.test(t)) out.add(`${k}:${t}`);
       } else if (!k.startsWith('@') && !knownKey(k, terms)) out.add(k);
-      droppedKeys(v, terms, out);
+      droppedKeys(v, info, out);
     }
   }
   return out;
@@ -64,8 +65,38 @@ export function envelopeDropped(event, envelopeCtx) {
   return Object.keys(event).filter((k) => k !== 'data' && !k.startsWith('@') && !knownKey(k, terms));
 }
 
-// Term names of a context document whose "@context" is an object or an array of objects.
-const termsOf = (doc) => new Set([doc['@context']].flat().filter((c) => c && typeof c === 'object').flatMap(Object.keys));
+// Term names of a context document, including those of scoped contexts, and the keys that alias "@type".
+// The context ("@context") may be an object or an array of objects.
+function contextInfo(doc) {
+  const terms = new Set();
+  const typeKeys = new Set(['@type']);
+  const walk = (ctx) => {
+    for (const c of [ctx].flat()) {
+      if (!c || typeof c !== 'object') continue;
+      for (const [k, v] of Object.entries(c)) {
+        if (k.startsWith('@')) continue;
+        terms.add(k);
+        if (v === '@type' || v?.['@id'] === '@type') typeKeys.add(k);
+        if (v && typeof v === 'object' && v['@context']) walk(v['@context']);
+      }
+    }
+  };
+  walk(doc['@context']);
+  for (const k of typeKeys) terms.delete(k);
+  return { terms, typeKeys };
+}
+
+// GRAR's schema allows no "@context" inside data. Below the root it could redefine the
+// unprotected attribute terms, so it is refused.
+function assertNoNestedContext(value, path = 'data') {
+  if (Array.isArray(value)) value.forEach((v, i) => assertNoNestedContext(v, `${path}[${i}]`));
+  else if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) {
+      if (k === '@context' && path !== 'data') throw new Error(`refusing an embedded @context at ${path}`);
+      assertNoNestedContext(v, `${path}.${k}`);
+    }
+  }
+}
 
 // Applies a payload context to event.data. Returns { quads, context, dropped }.
 // Without opts.resolved the context is chosen by event.dataschema from PAYLOAD_CONTEXTS.
@@ -82,7 +113,8 @@ export async function payloadToQuads(event, opts = {}) {
     ctx = ctxCache.get(source);
   }
   if (!ctx) return { quads: [], context: null, dropped: [] };
+  assertNoNestedContext(event.data);
   const nquads = await toNQuads(event.data, ctx);
   const quads = new Parser({ format: 'N-Quads', blankNodePrefix: opts.blankNodePrefix ?? '' }).parse(nquads);
-  return { quads, context: source, dropped: [...droppedKeys(event.data, termsOf(ctx))] };
+  return { quads, context: source, dropped: [...droppedKeys(event.data, contextInfo(ctx))] };
 }
