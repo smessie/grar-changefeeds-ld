@@ -163,6 +163,16 @@ The change events say what changed, not what the address looked like afterwards.
 `src/address-versions.js` replays the events (the project calls this "feed B") and writes one full version of the address
 per change, as an [LDES](https://semiceu.github.io/LinkedDataEventStreams/) member in Turtle.
 
+Feed B reads the RDF that feed A's contexts produce, not GRAR's raw JSON:
+- An adapter ([`src/event-rdf.js`](src/event-rdf.js)) converts each event to quads with the envelope context and the
+  payload context that is found for its `dataschema`, the same way feed A does.
+- An accessor ([`src/address-versions/event-fields.js`](src/address-versions/event-fields.js)) reads the event fields
+  (`ce:id`, `objectId`, `versieId`, `time`, event type and the attributes) from those quads.
+- A mapping table ([`src/address-versions/mapping.js`](src/address-versions/mapping.js)), keyed by the class IRI that the
+  payload context gives each attribute (`cf:status`, `cf:huisnummer`, …), says which OSLO predicate it becomes, on which
+  node (address or position) and which value type is expected.
+- The state of an address is kept as N-Triples in the SQLite file. The members are built from that state.
+
 - Each member is one versioned PURI: `https://data.vlaanderen.be/id/adres/{objectId}/{versieId}`.
 - It links to the base PURI `https://data.vlaanderen.be/id/adres/{objectId}` with `dcterms:isVersionOf`.
 - It carries the full address state after that event, mapped to the OSLO address vocabulary.
@@ -194,19 +204,24 @@ GRAR_API_KEY=<your key> npm run address-versions -- --address 200357
 
 `--file` reads local JSON arrays of events, `--pages` fetches pages of the address feed, and `--address`
 fetches the full history of one address (it is reported when that history does not start with a create).
-`--pages`, `--address`, `--bootstrap` and `--verify` fetch from the GRAR API and need `GRAR_API_KEY`.
+`--pages`, `--address`, `--bootstrap`, `--repair` and `--verify` fetch from the GRAR API and need `GRAR_API_KEY`.
 
 Options:
 - `--db <path>`: the SQLite state file, default `out/address-versions.sqlite`.
 - `--out <dir>`: the output directory, default `out`. Both are created when missing.
 - `--bootstrap`: when an event concerns an address without stored state, fetch its history first (needs `GRAR_API_KEY`).
+- `--repair`: when an update's `oudeWaarde` differs from the stored state, fetch the history of that address and rebuild
+  the state from it (needs `GRAR_API_KEY`). See below.
+- `--simulate <x-jsonld-context|anchor>`: find the payload contexts as if GRAR had adopted that option,
+  with the local table disabled. See below.
 - `--all`: write all stored members to `address-versions-all.ttl`, instead of only this run's members to `address-versions-<run>.ttl`.
 - `--verify <objectId>...`: after processing, compare the stored state with the register's address detail
   (needs `GRAR_API_KEY`). Per address the summary holds the list of differences (empty when equal),
   `{ "deleted": true, "differences": [...] }` for a deleted address, `"no state"` when the address is unknown,
   or `{ "error": "<message>" }` when the detail cannot be fetched (the exit code is then 1).
 
-The command prints a JSON summary: the run number, event counts, the number of members written, the reports per kind,
+The command prints a JSON summary: the run number, event counts, the number of members written,
+how each payload context was found per route (`discovery`, as in feed A), the reports per kind,
 the first 20 report details and the output path. A page or address that cannot be fetched is printed to stderr,
 the run continues and the exit code is 1.
 
@@ -224,6 +239,60 @@ Reports are kept per run. The kinds are:
 - `backfill-failed`: the history for `--bootstrap` could not be loaded.
 - `unmapped-attribute`: an attribute without an OSLO mapping.
 - `invalid-value`: a mapped attribute whose value has an unexpected type or is not a safe http(s) IRI; it is not written.
+- `no-payload-context`: the `dataschema` of the event has no payload context; the event is not applied and is marked processed.
+- `duplicate-attribute`: one event holds two entries for the same `naam`; neither is applied.
+- `state-repaired`: with `--repair`, the state of an address was rebuilt from its history (names the address and
+  the number of missed events written).
+
+Only `http(s)` IRIs without unsafe characters are written. Any other value of an IRI attribute is reported as `invalid-value`.
+
+### `--bootstrap` and `--repair`
+
+Both fetch the history of an address from the GRAR API (so both need `GRAR_API_KEY`), and they are independent:
+- `--bootstrap` fetches the history of an address that has no stored state.
+- `--repair` fetches it only when an update's `oudeWaarde` does not match the stored state. `--repair` does not imply `--bootstrap`.
+- The history of an address is fetched at most once per run, and shared by both options.
+
+With `--repair`, the state is rebuilt in memory from the history events before the current one.
+Members are written for history events that were never processed (the missed versions), the stored state is replaced
+by the rebuilt one, and the current event is applied again. The first mismatch is still reported as `oudeWaarde-mismatch`,
+and `state-repaired` reports the repair. If the mismatch remains, the history itself disagrees: it is reported again and
+the event is applied without a second fetch. A history that cannot be fetched is reported as `backfill-failed`.
+
+```bash
+GRAR_API_KEY=<your key> npm run address-versions -- --pages 59190 --repair
+```
+
+### `--simulate`
+
+GRAR does not publish `x-jsonld-context` yet. `--simulate` shows how feed B finds the payload context if it did,
+as `src/cli.js --simulate` does for feed A. Without it, a local file uses the local table and live input
+(`--pages`, `--address`) tries the schema's `x-jsonld-context` first. With it, the local table is off:
+
+```bash
+npm run -s address-versions -- --file fixtures/adres-edge.json --simulate x-jsonld-context --db /tmp/sim.sqlite --out /tmp/sim
+```
+
+`edge-2` has an unknown schema and is reported as `no-payload-context`. The summary shows
+`"discovery": { "x-jsonld-context": 1, "none": 1 }`: one event found its context via the schema, one found none.
+
+### Differences from the JSON version
+
+Feed B used to read GRAR's JSON. Its output is the same on the fixtures, except for:
+- An event whose `dataschema` has no payload context is not applied (`no-payload-context`). Feed B cannot see its
+  `objectId` or attributes without the payload RDF.
+- An IRI attribute with an invalid value is not applied at all, and is reported as `invalid-value`. Before, the valid items
+  of a list were written. JSON-LD drops an invalid item silently, so the rest of the list would be incomplete.
+- Two entries for the same `naam` in one event are reported as `duplicate-attribute` and neither is applied, because RDF loses their order.
+- A missing `oudeWaarde`, `null` and `[]` are indistinguishable. An empty list counts as a clear.
+- Some report details read differently: `oudeWaarde-mismatch` shows N-Triples terms, and `invalid-id` names the missing RDF field.
+
+This changes the report counts in three cases:
+- A geometry list in a different order is no longer an `oudeWaarde-mismatch`.
+- An invalid value is reported once, at its event, and the old value stays in the state.
+- An IRI attribute with an invalid value is not applied (see above).
+
+A `--db` file made by the JSON version is refused, with the message to start a fresh one.
 
 ## Layout
 
@@ -231,8 +300,9 @@ Reports are kept per run. The kinds are:
 contexts/   envelope.jsonld, adres-payload.jsonld
 src/        rdf.js (JSON-LD → quads), discover.js (finding the payload context), simulate.js (discovery demos),
             fetch-page.js, summarize.js (Turtle + summary), cli.js,
-            address-versions.js (address versions CLI)
-src/address-versions/   state store (SQLite), event rules, members, Turtle export, verification
+            event-rdf.js (events → RDF for feed B), address-versions.js (address versions CLI)
+src/address-versions/   state store (SQLite, N-Triples), event fields (RDF accessor), mapping table, event rules,
+                        members, Turtle export, verification
 test/       node:test suites for envelope, payload, discovery, fetching and CLI, and for address versions
             (rules, members, store, processing, export, verification and CLI)
 fixtures/   real staging events (address feed), synthetic edge cases, and a copy of GRAR's address schema
