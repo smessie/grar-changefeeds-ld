@@ -1,20 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyEvent } from '../src/address-versions/rules.js';
+import { applyEvent, basePuri } from '../src/address-versions/rules.js';
+import { eventToRdf } from '../src/event-rdf.js';
+import { readEvent } from '../src/address-versions/event-fields.js';
 import {
-  PREFIXES, STREAM_IRI, TOMBSTONE_CLASS, droppedValues, memberQuads, streamQuads, unmappedAttributes,
+  PREFIXES, STREAM_IRI, TOMBSTONE_CLASS, memberQuads, streamQuads,
 } from '../src/address-versions/member.js';
 
 const history = JSON.parse(
   readFileSync(new URL('../fixtures/staging-adres-200357-history.json', import.meta.url), 'utf8'),
 );
 
-function lastMember() {
+async function lastMember() {
   let state = null;
   let member = null;
   for (const e of history) {
-    ({ state, member } = applyEvent(state, e));
+    const read = readEvent(await eventToRdf(e));
+    assert.equal(read.ok, true, read.detail);
+    ({ state, member } = applyEvent(state, read.fields));
   }
   return member;
 }
@@ -23,8 +27,8 @@ const has = (quads, s, p, o) =>
   quads.some((q) => q.subject.value === s && q.predicate.value === p && (o === undefined || q.object.value === o));
 const objects = (quads, p) => quads.filter((q) => q.predicate.value === p).map((q) => q.object);
 
-test('version member has type, version link, time and identifiers', () => {
-  const m = lastMember();
+test('version member has type, version link, time and identifiers', async () => {
+  const m = await lastMember();
   const quads = memberQuads(m);
   assert.ok(has(quads, m.puri, PREFIXES.rdf + 'type', PREFIXES.adres + 'Adres'));
   assert.ok(has(quads, m.puri, PREFIXES.dcterms + 'isVersionOf', 'https://data.vlaanderen.be/id/adres/200357'));
@@ -34,8 +38,8 @@ test('version member has type, version link, time and identifiers', () => {
   assert.equal(objects(quads, PREFIXES.ce + 'id')[0].value, m.ceId);
 });
 
-test('attributes follow the mapping table', () => {
-  const quads = memberQuads(lastMember());
+test('attributes follow the mapping table', async () => {
+  const quads = memberQuads(await lastMember());
   const [status] = objects(quads, PREFIXES.adres + 'Adres.status');
   assert.equal(status.termType, 'NamedNode');
   assert.equal(status.value, 'https://data.vlaanderen.be/id/concept/adresstatus/inGebruik');
@@ -49,8 +53,8 @@ test('attributes follow the mapping table', () => {
   assert.equal(objects(quads, PREFIXES.rdf + 'type').filter((o) => o.value === PREFIXES.sf + 'Point').length, 2);
 });
 
-test('tombstone', () => {
-  const m = { ...lastMember(), tombstone: true, attrs: {} };
+test('tombstone', async () => {
+  const m = { ...(await lastMember()), tombstone: true, quads: [] };
   const quads = memberQuads(m);
   assert.ok(has(quads, m.puri, PREFIXES.rdf + 'type', TOMBSTONE_CLASS));
   assert.ok(!has(quads, m.puri, PREFIXES.rdf + 'type', PREFIXES.adres + 'Adres'));
@@ -65,8 +69,8 @@ test('stream description', () => {
   assert.ok(has(quads, STREAM_IRI, PREFIXES.rdf + 'type', PREFIXES.ldes + 'EventStream'));
 });
 
-test('two members never share blank nodes', () => {
-  const a = lastMember();
+test('two members never share blank nodes', async () => {
+  const a = await lastMember();
   const b = { ...a, ceId: String(Number(a.ceId) + 1) };
   const blanks = (qs) => new Set(qs.flatMap((q) => [q.subject, q.object]).filter((t) => t.termType === 'BlankNode').map((t) => t.value));
   const A = blanks(memberQuads(a));
@@ -75,41 +79,20 @@ test('two members never share blank nodes', () => {
   assert.equal([...A].filter((x) => B.has(x)).length, 0);
 });
 
-test('unexpected value types are skipped, not thrown', () => {
-  const m = { ...lastMember(), attrs: { huisnummer: 5, status: {}, officieelToegekend: 'x', 'positie.geometrie': 'nope' } };
+test('memberQuads refuses an unsafe subject or a non-numeric objectId', async () => {
+  const last = await lastMember();
+  assert.throws(() => memberQuads({ ...last, puri: 'https://e.x/a> <b' }), /IRI/);
+  assert.throws(() => memberQuads({ ...last, objectId: '1/x' }), /objectId/);
+});
+
+test('the position and geometry nodes are relabelled per event, the base subject per version', async () => {
+  const m = await lastMember();
   const quads = memberQuads(m);
-  assert.ok(!has(quads, m.puri, PREFIXES.adres + 'huisnummer'));
-});
-
-test('unmappedAttributes', () => {
-  assert.deepEqual(unmappedAttributes({ huisnummer: '1', foo: 2 }), ['foo']);
-});
-
-test('unsafe or non-http IRI values are skipped', () => {
-  for (const status of ['https://e.x/a> <b', 'javascript:x']) {
-    const m = { ...lastMember(), attrs: { status } };
-    assert.ok(!has(memberQuads(m), m.puri, PREFIXES.adres + 'Adres.status'));
-  }
-});
-
-test('droppedValues names mapped attributes whose value would not be written', () => {
-  assert.deepEqual(droppedValues(lastMember().attrs), []);
-  assert.deepEqual(
-    droppedValues({
-      huisnummer: 5,
-      busnummer: 'A',
-      status: 'javascript:x',
-      heeftStraatnaam: ['https://e.x/1', 'https://e.x/a> <b'],
-      officieelToegekend: 'x',
-      'positie.methode': 'https://e.x/m',
-      'positie.geometrie': [{ '@type': 'Punt', gml: '<x/>' }, 'nope'],
-      foo: 1,
-    }),
-    ['huisnummer', 'status', 'heeftStraatnaam', 'officieelToegekend', 'positie.geometrie'],
-  );
-});
-
-test('memberQuads refuses an unsafe subject or a non-numeric objectId', () => {
-  assert.throws(() => memberQuads({ ...lastMember(), puri: 'https://e.x/a> <b' }), /IRI/);
-  assert.throws(() => memberQuads({ ...lastMember(), objectId: '1/x' }), /objectId/);
+  const pos = `b${m.ceId}_pos`;
+  assert.ok(has(quads, m.puri, PREFIXES.adres + 'positie', pos));
+  assert.ok(has(quads, m.puri, PREFIXES.dcterms + 'isVersionOf', basePuri(m.objectId)));
+  assert.ok(!quads.some((q) => q.subject.value === basePuri(m.objectId)));
+  const geometries = quads.filter((q) => q.subject.value === pos && q.predicate.value === PREFIXES.locn + 'geometry');
+  assert.deepEqual(geometries.map((q) => q.object.value).sort(), [`b${m.ceId}_g0`, `b${m.ceId}_g1`]);
+  assert.ok(quads.every((q) => q.subject.termType !== 'BlankNode' || q.subject.value.startsWith(`b${m.ceId}_`)));
 });

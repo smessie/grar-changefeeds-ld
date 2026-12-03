@@ -4,7 +4,10 @@ import { readFileSync } from 'node:fs';
 import { PassThrough } from 'node:stream';
 import { Parser } from 'n3';
 import { openStore } from '../src/address-versions/store.js';
-import { processEvents } from '../src/address-versions/process.js';
+import { ADRES_SCHEMA } from '../src/simulate.js';
+import { eventToRdf } from '../src/event-rdf.js';
+import { readEvent } from '../src/address-versions/event-fields.js';
+import { applyEvent } from '../src/address-versions/rules.js';
 import { writeTurtle } from '../src/address-versions/export.js';
 import { PREFIXES, STREAM_IRI } from '../src/address-versions/member.js';
 
@@ -17,15 +20,29 @@ const extra = {
   time: '2024-01-01T00:00:00Z',
   type: 'basisregisters.address.update.v1',
   basisregisterseventtype: 'AddressWasCorrected',
-  data: { objectId: '200357', versieId: '2027-01-01T00:00:00+01:00', attributen: [{ naam: 'huisnummer', oudeWaarde: null, nieuweWaarde: '1' }] },
+  subject: 'https://data.vlaanderen.be/id/adres/200357',
+  dataschema: ADRES_SCHEMA,
+  data: { objectId: '200357', naamruimte: 'https://data.vlaanderen.be/id/adres', versieId: '2027-01-01T00:00:00+01:00', attributen: [{ naam: 'huisnummer', oudeWaarde: null, nieuweWaarde: '1' }] },
 };
+
+// Apply events to the store the way process.js does, without its validation.
+async function apply(store, events, runId) {
+  for (const json of events) {
+    const read = readEvent(await eventToRdf(json));
+    assert.equal(read.ok, true, read.detail);
+    const objectId = read.fields.objectId;
+    const result = applyEvent(store.getState(objectId), read.fields);
+    if (result.state) store.putState(objectId, result.state, json.id);
+    if (result.member) store.putMember(result.member, runId);
+  }
+}
 
 async function setup() {
   const store = openStore();
   const run1 = store.startRun();
-  await processEvents(store, history, { runId: run1 });
+  await apply(store, history, run1);
   const run2 = store.startRun();
-  await processEvents(store, [extra], { runId: run2 });
+  await apply(store, [extra], run2);
   return { store, run1, run2 };
 }
 

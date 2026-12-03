@@ -4,7 +4,22 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { DataFactory } from 'n3';
 import { openStore } from '../src/address-versions/store.js';
+
+const { namedNode: nn, blankNode: bn, literal: lit, quad: q } = DataFactory;
+const P = 'https://data.vlaanderen.be/ns/';
+const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
+const base = 'https://data.vlaanderen.be/id/adres/1';
+// Sorted like rules.js sorts a state: an address, a position node and a geometry node.
+const QUADS = [
+  q(nn(base), nn(P + 'adres#huisnummer'), lit('5', nn(XSD_STRING))),
+  q(nn(base), nn(P + 'adres#positie'), bn('pos')),
+  q(bn('pos'), nn('http://www.w3.org/1999/02/22-rdf-syntax-ns#type'), nn(P + 'generiek#GeografischePositie')),
+  q(bn('pos'), nn('https://www.w3.org/ns/locn#geometry'), bn('g0')),
+  q(bn('g0'), nn('http://www.opengis.net/ont/geosparql#asGML'),
+    lit('<gml:Point a="b\\c">\n"x" \u00e9</gml:Point>', nn('http://www.opengis.net/ont/geosparql#gmlLiteral'))),
+];
 
 const rec = (ceId, puri = `https://data.vlaanderen.be/id/adres/1/${ceId}`) => ({
   puri,
@@ -14,12 +29,12 @@ const rec = (ceId, puri = `https://data.vlaanderen.be/id/adres/1/${ceId}`) => ({
   time: '2024-01-01T00:00:00Z',
   eventType: 'AddressWasRegistered',
   tombstone: false,
-  attrs: { straat: 'A', n: [1, 2] },
+  quads: QUADS,
 });
 
 test('state round-trips', () => {
   const store = openStore();
-  const s = { attrs: { a: 1, b: ['x'] }, deleted: false, versieId: 'v1' };
+  const s = { quads: QUADS, deleted: false, versieId: 'v1' };
   store.putState('1', s);
   assert.deepStrictEqual(store.getState('1'), s);
   assert.strictEqual(store.getState('2'), null);
@@ -73,7 +88,7 @@ test('transaction rolls back', () => {
   const store = openStore();
   assert.throws(() =>
     store.transaction(() => {
-      store.putState('1', { attrs: {}, deleted: false, versieId: 'v' });
+      store.putState('1', { quads: [], deleted: false, versieId: 'v' });
       throw new Error('boom');
     }), /boom/);
   assert.strictEqual(store.getState('1'), null);
@@ -85,7 +100,7 @@ test('persists across reopen', () => {
   const dir = mkdtempSync(join(tmpdir(), 'av-store-'));
   try {
     const path = join(dir, 's.sqlite');
-    const s = { attrs: { a: 1 }, deleted: true, versieId: 'v' };
+    const s = { quads: QUADS, deleted: true, versieId: 'v' };
     const one = openStore(path);
     one.putState('1', s);
     one.close();
@@ -99,7 +114,7 @@ test('persists across reopen', () => {
 
 test('the last applied ce:id is kept with the state', () => {
   const store = openStore();
-  const s = { attrs: {}, deleted: false, versieId: 'v' };
+  const s = { quads: [], deleted: false, versieId: 'v' };
   assert.strictEqual(store.lastCeId('1'), null);
   store.putState('1', s, '42');
   assert.strictEqual(store.lastCeId('1'), 42);
@@ -112,16 +127,41 @@ test('a state file without state.ce_id is upgraded on open', () => {
   try {
     const path = join(dir, 'old.sqlite');
     const old = new DatabaseSync(path);
-    old.exec(`CREATE TABLE state (object_id TEXT PRIMARY KEY, attrs TEXT NOT NULL,
+    old.exec(`CREATE TABLE state (object_id TEXT PRIMARY KEY, quads TEXT NOT NULL,
       deleted INTEGER NOT NULL, versie_id TEXT NOT NULL);
-      INSERT INTO state VALUES ('1', '{}', 0, 'v');`);
+      INSERT INTO state VALUES ('1', '', 0, 'v');`);
     old.close();
     const store = openStore(path);
     assert.strictEqual(store.lastCeId('1'), null);
-    store.putState('1', { attrs: {}, deleted: false, versieId: 'w' }, '7');
+    store.putState('1', { quads: [], deleted: false, versieId: 'w' }, '7');
     assert.strictEqual(store.lastCeId('1'), 7);
     store.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a state file from the JSON version of feed B is refused', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'av-store-'));
+  try {
+    const path = join(dir, 'json.sqlite');
+    const old = new DatabaseSync(path);
+    old.exec(`CREATE TABLE state (object_id TEXT PRIMARY KEY, attrs TEXT NOT NULL,
+      deleted INTEGER NOT NULL, versie_id TEXT NOT NULL);`);
+    old.close();
+    assert.throws(() => openStore(path), /JSON version of feed B/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a state with a geometry round-trips as equal sorted N-Triples', () => {
+  const store = openStore();
+  store.putState('1', { quads: QUADS, deleted: false, versieId: 'v' });
+  const got = store.getState('1').quads;
+  const lines = (qs) => qs.map((x) => `${x.subject.termType}:${x.subject.value} ${x.predicate.value} ${x.object.termType}:${x.object.value}`).sort();
+  assert.deepStrictEqual(lines(got), lines(QUADS));
+  assert.ok(got.every((x) => x.subject.termType !== 'BlankNode' || ['pos', 'g0'].includes(x.subject.value)));
+  assert.strictEqual(got[4].object.value, QUADS[4].object.value);
+  store.close();
 });
