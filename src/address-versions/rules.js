@@ -1,9 +1,23 @@
-// Pure merge rules: fold GRAR address change events into full address versions.
-// No I/O; inputs are never mutated.
-import { isDeepStrictEqual } from 'node:util';
+// Pure merge rules: fold the fields of GRAR address change events into full address versions,
+// as a diff on an RDF state. No I/O; inputs are never mutated.
+import { DataFactory } from 'n3';
+import { MAPPING } from './mapping.js';
+import { valueKey } from './event-fields.js';
+import { PREFIXES } from './prefixes.js';
+
+const { namedNode, blankNode, quad } = DataFactory;
 
 const ADDRESS_PREFIX = 'basisregisters.address.';
 const ID_BASE = 'https://data.vlaanderen.be/id/adres';
+
+const P = PREFIXES;
+const RDF_TYPE = P.rdf + 'type';
+const ADRES_POSITIE = P.adres + 'positie';
+const GEOGRAFISCHE_POSITIE = P.generiek + 'GeografischePositie';
+const LOCN_GEOMETRY = P.locn + 'geometry';
+const SF_POINT = P.sf + 'Point';
+const AS_GML = P.geo + 'asGML';
+const GML_LITERAL = P.geo + 'gmlLiteral';
 
 export const REPORT = Object.freeze({
   createOnExisting: 'create-on-existing',
@@ -20,10 +34,13 @@ export const REPORT = Object.freeze({
   unmappedAttribute: 'unmapped-attribute',
   invalidValue: 'invalid-value',
   outOfOrder: 'out-of-order',
+  noPayloadContext: 'no-payload-context',
+  duplicateAttribute: 'duplicate-attribute',
+  stateRepaired: 'state-repaired',
 });
 
-export function eventKind(event) {
-  const type = event?.type;
+// The third segment of a basisregisters.address.* CloudEvents type, else null.
+export function kindOf(type) {
   if (typeof type !== 'string' || !type.startsWith(ADDRESS_PREFIX)) return null;
   return type.split('.')[2] ?? null;
 }
@@ -31,93 +48,185 @@ export function eventKind(event) {
 export const basePuri = (objectId) => `${ID_BASE}/${objectId}`;
 export const versionPuri = (objectId, versieId) => `${ID_BASE}/${objectId}/${versieId}`;
 
-function member(event, attrs, tombstone) {
-  const { objectId, versieId } = event.data;
+const isLiteralOf = (v, datatype) => v.termType === 'Literal' && !v.language && v.datatype?.value === datatype;
+const MATCHES = {
+  iri: (v) => v.termType === 'NamedNode',
+  string: (v) => isLiteralOf(v, P.xsd + 'string'),
+  boolean: (v) => isLiteralOf(v, P.xsd + 'boolean'),
+  point: (v) => v.termType === 'Point' && isLiteralOf(v.gml, GML_LITERAL),
+};
+
+const byKey = (values) => [...values].sort((a, b) => (valueKey(a) < valueKey(b) ? -1 : valueKey(a) > valueKey(b) ? 1 : 0));
+const keysOf = (values) => [...new Set(values.map(valueKey))].sort();
+const sameKeys = (a, b) => a.length === b.length && a.every((k, i) => k === b[i]);
+
+// The state as two maps of predicate -> Value[]: one on the address, one on the position node.
+// Geometry nodes become Point values, so they compare by their geo:asGML literal.
+function parseState(quads, subject) {
+  const address = new Map();
+  const position = new Map();
+  const add = (map, p, v) => map.set(p, [...(map.get(p) ?? []), v]);
+  const bySubject = new Map();
+  for (const q of quads) {
+    if (!bySubject.has(q.subject.value)) bySubject.set(q.subject.value, []);
+    bySubject.get(q.subject.value).push(q);
+  }
+  for (const q of bySubject.get(subject) ?? []) {
+    if (q.predicate.value !== ADRES_POSITIE) add(address, q.predicate.value, q.object);
+  }
+  for (const q of bySubject.get('pos') ?? []) {
+    const p = q.predicate.value;
+    if (p === RDF_TYPE) continue;
+    if (p === LOCN_GEOMETRY && q.object.termType === 'BlankNode') {
+      const gml = (bySubject.get(q.object.value) ?? []).find((g) => g.predicate.value === AS_GML);
+      if (gml) add(position, p, { termType: 'Point', gml: gml.object });
+      continue;
+    }
+    add(position, p, q.object);
+  }
+  return { address, position };
+}
+
+const quadKey = (q) => `${valueKey(q.subject)} ${valueKey(q.predicate)} ${valueKey(q.object)}`;
+
+function serializeState({ address, position }, subject) {
+  const s = namedNode(subject);
+  const pos = blankNode('pos');
+  const out = [];
+  for (const [p, values] of address) for (const v of values) out.push(quad(s, namedNode(p), v));
+  let hasPos = false;
+  for (const [p, values] of position) {
+    if (p === LOCN_GEOMETRY) continue;
+    for (const v of values) {
+      hasPos = true;
+      out.push(quad(pos, namedNode(p), v));
+    }
+  }
+  const points = byKey(position.get(LOCN_GEOMETRY) ?? []);
+  points.forEach((point, n) => {
+    const g = blankNode(`g${n}`);
+    hasPos = true;
+    out.push(quad(pos, namedNode(LOCN_GEOMETRY), g));
+    out.push(quad(g, namedNode(RDF_TYPE), namedNode(SF_POINT)));
+    out.push(quad(g, namedNode(AS_GML), point.gml));
+  });
+  if (hasPos) {
+    out.push(quad(s, namedNode(ADRES_POSITIE), pos));
+    out.push(quad(pos, namedNode(RDF_TYPE), namedNode(GEOGRAFISCHE_POSITIE)));
+  }
+  const keyed = out.map((q) => [quadKey(q), q]);
+  keyed.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return keyed.map(([, q]) => q);
+}
+
+// Applies the mapped attributes of one event to the parsed state. With compare, `oude` is checked
+// against the current values first (update); without, it is ignored (create).
+function applyAttributes(parsed, attributes, { skip, compare, report }) {
+  const counts = new Map();
+  for (const { cls } of attributes) counts.set(cls, (counts.get(cls) ?? 0) + 1);
+  const duplicates = new Set();
+  for (const { cls, oude, nieuwe } of attributes) {
+    const def = cls === null ? undefined : MAPPING[cls];
+    if (!def || skip.has(cls)) continue;
+    if (counts.get(cls) > 1) {
+      if (!duplicates.has(cls)) report(REPORT.duplicateAttribute, def.naam);
+      duplicates.add(cls);
+      continue;
+    }
+    if (!nieuwe.every(MATCHES[def.expect])) {
+      report(REPORT.invalidValue, `values not applied: ${def.naam}`);
+      continue;
+    }
+    const map = def.on === 'position' ? parsed.position : parsed.address;
+    if (compare) {
+      const expected = keysOf(oude);
+      const current = keysOf(map.get(def.predicate) ?? []);
+      if (!sameKeys(expected, current)) {
+        report(
+          REPORT.oudeWaardeMismatch,
+          `${def.naam}: expected [${expected.join(', ')}], current [${current.join(', ')}]`,
+        );
+      }
+    }
+    if (nieuwe.length) map.set(def.predicate, [...nieuwe]);
+    else map.delete(def.predicate);
+  }
+}
+
+function member(fields, quads, tombstone) {
+  const { objectId, versieId } = fields;
   return {
     puri: versionPuri(objectId, versieId),
     objectId,
     versieId,
-    ceId: event.id,
-    time: event.time,
-    eventType: event.basisregisterseventtype,
+    ceId: fields.ceId,
+    time: fields.time,
+    eventType: fields.eventType,
     tombstone,
-    attrs: structuredClone(attrs),
+    quads: [...quads],
   };
 }
 
-export function applyEvent(prev, event) {
-  const kind = eventKind(event);
-  const objectId = event?.data?.objectId ?? null;
-  const ceId = event?.id;
+export function applyEvent(prev, fields, { skip = new Set() } = {}) {
+  const kind = kindOf(fields?.type);
+  const objectId = fields?.objectId ?? null;
+  const ceId = fields?.ceId;
   const report = (k, detail) => ({ kind: k, ceId, objectId, detail });
-  const skip = (k, detail) => ({
+  const skipped = (k, detail) => ({
     state: prev,
     member: null,
     reports: [report(k, detail)],
     skipped: true,
   });
 
-  if (kind === null) return skip(REPORT.unsupportedObject, `unsupported event type ${event?.type}`);
-  if (kind === 'transform') return skip(REPORT.transformSkipped, 'transform events are not applied');
-  const attributen = event.data?.attributen ?? [];
-  const versieId = event.data?.versieId;
+  if (kind === null) return skipped(REPORT.unsupportedObject, `unsupported event type ${fields?.type}`);
+  if (kind === 'transform') return skipped(REPORT.transformSkipped, 'transform events are not applied');
+  const attributes = fields.attributes ?? [];
+  const versieId = fields.versieId;
+  const subject = basePuri(objectId);
+
+  const versionOf = (parsed, reports) => {
+    const quads = serializeState(parsed, subject);
+    return {
+      state: { quads, deleted: false, versieId },
+      member: member(fields, quads, false),
+      reports,
+      skipped: false,
+    };
+  };
 
   if (kind === 'create') {
     const reports = [];
     if (prev && !prev.deleted) {
       reports.push(report(REPORT.createOnExisting, 'create on a live address; state replaced'));
     }
-    const attrs = {};
-    for (const { naam, nieuweWaarde } of attributen) {
-      if (nieuweWaarde !== null && nieuweWaarde !== undefined) attrs[naam] = structuredClone(nieuweWaarde);
-    }
-    return {
-      state: { attrs, deleted: false, versieId },
-      member: member(event, attrs, false),
-      reports,
-      skipped: false,
-    };
+    const parsed = { address: new Map(), position: new Map() };
+    applyAttributes(parsed, attributes, { skip, compare: false, report: (k, d) => reports.push(report(k, d)) });
+    return versionOf(parsed, reports);
   }
 
   if (kind === 'update' || kind === 'delete') {
     if (prev === null || prev === undefined) {
-      return { ...skip(REPORT.unknownObject, `${kind} on an unknown address`), state: null };
+      return { ...skipped(REPORT.unknownObject, `${kind} on an unknown address`), state: null };
     }
     if (prev.deleted) {
       return kind === 'update'
-        ? skip(REPORT.updateAfterDelete, 'update on a deleted address')
-        : skip(REPORT.deleteAfterDelete, 'delete on a deleted address');
+        ? skipped(REPORT.updateAfterDelete, 'update on a deleted address')
+        : skipped(REPORT.deleteAfterDelete, 'delete on a deleted address');
     }
     if (kind === 'delete') {
       return {
-        state: { attrs: {}, deleted: true, versieId },
-        member: member(event, {}, true),
+        state: { quads: [], deleted: true, versieId },
+        member: member(fields, [], true),
         reports: [],
         skipped: false,
       };
     }
-    const attrs = structuredClone(prev.attrs);
     const reports = [];
-    for (const { naam, oudeWaarde, nieuweWaarde } of attributen) {
-      const current = Object.hasOwn(attrs, naam) ? attrs[naam] : null;
-      if (!isDeepStrictEqual(current, oudeWaarde ?? null)) {
-        reports.push(
-          report(
-            REPORT.oudeWaardeMismatch,
-            `${naam}: expected ${JSON.stringify(oudeWaarde ?? null)}, current ${JSON.stringify(current)}`,
-          ),
-        );
-      }
-      if (nieuweWaarde === null || nieuweWaarde === undefined) delete attrs[naam];
-      else attrs[naam] = structuredClone(nieuweWaarde);
-    }
-    return {
-      state: { attrs, deleted: false, versieId },
-      member: member(event, attrs, false),
-      reports,
-      skipped: false,
-    };
+    const parsed = parseState(prev.quads, subject);
+    applyAttributes(parsed, attributes, { skip, compare: true, report: (k, d) => reports.push(report(k, d)) });
+    return versionOf(parsed, reports);
   }
 
-  return skip(REPORT.unsupportedObject, `unsupported event kind ${kind}`);
+  return skipped(REPORT.unsupportedObject, `unsupported event kind ${kind}`);
 }

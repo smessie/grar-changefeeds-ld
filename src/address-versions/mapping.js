@@ -1,4 +1,4 @@
-import { PREFIXES } from './member.js';
+import { PREFIXES } from './prefixes.js';
 
 const CF = PREFIXES.cf;
 const row = (naam, predicate, on, expect) => [CF + naam, { naam, predicate, on, expect }];

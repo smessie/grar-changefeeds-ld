@@ -1,5 +1,5 @@
 import { Store } from 'n3';
-import { PREFIXES } from './member.js';
+import { PREFIXES } from './prefixes.js';
 
 const P = PREFIXES;
 const CE_ID = P.ce + 'id';
