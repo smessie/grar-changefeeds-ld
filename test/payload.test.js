@@ -205,3 +205,17 @@ test('inline @context in data cannot redefine protected payload terms', async ()
   ev.data['@context'] = { objectId: 'http://evil/id' };
   await assert.rejects(payloadToQuads(ev), /protected/i);
 });
+
+test('a non-IRI value for an IRI attribute is reported as <naam>:invalid-iri', async () => {
+  const ev = structuredClone(byId(events, '5920031'));
+  ev.data.attributen = [{ naam: 'status', oudeWaarde: null, nieuweWaarde: 'voorgesteld' }];
+  assert.deepStrictEqual((await payloadToQuads(ev)).dropped, ['status:invalid-iri']);
+  ev.data.attributen = [{ naam: 'heeftStraatnaam', oudeWaarde: 'x', nieuweWaarde: null }];
+  assert.deepStrictEqual((await payloadToQuads(ev)).dropped, ['heeftStraatnaam:invalid-iri']);
+});
+
+test('a non-IRI string on a string attribute is not reported', async () => {
+  const ev = structuredClone(byId(events, '5920031'));
+  ev.data.attributen = [{ naam: 'huisnummer', oudeWaarde: null, nieuweWaarde: '7' }];
+  assert.deepStrictEqual((await payloadToQuads(ev)).dropped, []);
+});

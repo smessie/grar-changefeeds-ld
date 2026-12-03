@@ -42,13 +42,23 @@ const ctxCache = new Map();
 const knownKey = (k, terms) => terms.has(k) || (k.includes(':') && terms.has(k.split(':')[0]));
 const ABSOLUTE_IRI = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 
+// Also reports "<naam>:invalid-iri" when a non-null string value (or list item) of a key that the
+// type's scoped context coerces with "@type": "@id" is not an absolute IRI.
 // Collects key names (at any depth) that have no term in the context, and unmapped type values
 // (neither a term nor an absolute IRI) as "<key>:<value>", for "@type" and its aliases (e.g. "naam:onbekend").
 // Other JSON-LD keywords never count; a key with a null value is a known term, not dropped.
 function droppedKeys(value, info, out = new Set()) {
-  const { terms, typeKeys } = info;
+  const { terms, typeKeys, idKeys } = info;
   if (Array.isArray(value)) value.forEach((v) => droppedKeys(v, info, out));
   else if (value && typeof value === 'object') {
+    for (const k of typeKeys) {
+      for (const t of [value[k]].flat()) {
+        for (const idKey of (typeof t === 'string' && idKeys.get(t)) || []) {
+          const bad = [value[idKey]].flat().some((x) => typeof x === 'string' && !ABSOLUTE_IRI.test(x));
+          if (bad) out.add(`${t}:invalid-iri`);
+        }
+      }
+    }
     for (const [k, v] of Object.entries(value)) {
       if (typeKeys.has(k)) {
         for (const t of [v].flat()) if (typeof t === 'string' && !terms.has(t) && !ABSOLUTE_IRI.test(t)) out.add(`${k}:${t}`);
@@ -66,9 +76,11 @@ export function envelopeDropped(event, envelopeCtx) {
 }
 
 // Term names of a context document, including those of scoped contexts, and the keys that alias "@type".
+// idKeys maps a term to the keys its scoped context coerces with "@type": "@id".
 // The context ("@context") may be an object or an array of objects.
 function contextInfo(doc) {
   const terms = new Set();
+  const idKeys = new Map();
   const typeKeys = new Set(['@type']);
   const walk = (ctx) => {
     for (const c of [ctx].flat()) {
@@ -77,13 +89,17 @@ function contextInfo(doc) {
         if (k.startsWith('@')) continue;
         terms.add(k);
         if (v === '@type' || v?.['@id'] === '@type') typeKeys.add(k);
-        if (v && typeof v === 'object' && v['@context']) walk(v['@context']);
+        if (v && typeof v === 'object' && v['@context']) {
+          const ids = [v['@context']].flat().flatMap((sc) => Object.entries(sc ?? {}).filter(([, d]) => d?.['@type'] === '@id').map(([key]) => key));
+          if (ids.length) idKeys.set(k, [...new Set([...(idKeys.get(k) ?? []), ...ids])]);
+          walk(v['@context']);
+        }
       }
     }
   };
   walk(doc['@context']);
   for (const k of typeKeys) terms.delete(k);
-  return { terms, typeKeys };
+  return { terms, typeKeys, idKeys };
 }
 
 // GRAR's schema allows no "@context" inside data. Below the root it could redefine the
