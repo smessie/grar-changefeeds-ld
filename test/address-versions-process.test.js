@@ -1,15 +1,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
+import { Writer } from 'n3';
 import { openStore } from '../src/address-versions/store.js';
 import { processEvents, historyStartReport } from '../src/address-versions/process.js';
+import { eventsToRdf } from '../src/event-rdf.js';
+import { createResolver } from '../src/discover.js';
+import { ADRES_SCHEMA } from '../src/simulate.js';
 
 const load = (f) => JSON.parse(readFileSync(new URL(`../fixtures/${f}`, import.meta.url), 'utf8'));
-const history = load('staging-adres-200357-history.json');
-const edge = load('adres-edge.json');
+const historyJson = load('staging-adres-200357-history.json');
+const edgeJson = load('adres-edge.json');
+const history = await eventsToRdf(historyJson);
+const edge = await eventsToRdf(edgeJson);
 
+const sortedNt = (quads) => new Writer({ format: 'N-Triples' }).quadsToString(quads).split('\n').sort();
 const snapshot = (store) =>
-  [...store.members({ all: true })].map((m) => ({ puri: m.puri, attrs: m.attrs }));
+  [...store.members({ all: true })].map((m) => ({ puri: m.puri, quads: sortedNt(m.quads) }));
 
 const run = async (events, opts = {}, store = openStore()) => {
   const runId = store.startRun();
@@ -17,12 +24,19 @@ const run = async (events, opts = {}, store = openStore()) => {
   return { store, runId, result };
 };
 
+const NAAMRUIMTE = 'https://data.vlaanderen.be/id/adres';
 const update = (id, versieId, objectId = '9') => ({
   id: String(id),
   time: '2024-01-01T00:00:00Z',
   type: 'basisregisters.address.update.v1',
+  dataschema: ADRES_SCHEMA,
   basisregisterseventtype: 'AddressWasCorrected',
-  data: { objectId, versieId, attributen: [{ naam: 'huisnummer', oudeWaarde: null, nieuweWaarde: String(id) }] },
+  data: {
+    objectId,
+    naamruimte: NAAMRUIMTE,
+    versieId,
+    attributen: [{ naam: 'huisnummer', oudeWaarde: null, nieuweWaarde: String(id) }],
+  },
 });
 
 test('the whole history gives 31 members and no reports', async () => {
@@ -34,8 +48,9 @@ test('the whole history gives 31 members and no reports', async () => {
 
 test('order does not matter', async () => {
   const a = await run(history);
-  const shuffled = [...history].sort((x, y) => ((Number(x.id) * 7919) % 31) - ((Number(y.id) * 7919) % 31));
-  assert.notDeepStrictEqual(shuffled.map((e) => e.id), history.map((e) => e.id));
+  const key = (e) => (Number(e.sourceId) * 7919) % 31;
+  const shuffled = [...history].sort((x, y) => key(x) - key(y));
+  assert.notDeepStrictEqual(shuffled.map((e) => e.sourceId), history.map((e) => e.sourceId));
   const b = await run(shuffled);
   assert.deepStrictEqual(snapshot(b.store), snapshot(a.store));
 });
@@ -56,7 +71,7 @@ test('duplicate ids in one call are applied once', async () => {
 
 test('backfill from history', async () => {
   const last = history.at(-1);
-  assert.strictEqual(last.id, '5920107');
+  assert.strictEqual(last.sourceId, '5920107');
   let calls = 0;
   const loadHistory = async () => {
     calls++;
@@ -74,7 +89,9 @@ test('backfill from history', async () => {
 });
 
 test('backfill failure reports and carries on', async () => {
-  const other = { ...history[0], id: '9999999', data: { ...history[0].data, objectId: '777' } };
+  const [other] = await eventsToRdf([
+    { ...historyJson[0], id: '9999999', data: { ...historyJson[0].data, objectId: '777' } },
+  ]);
   const loadHistory = async () => {
     throw new Error('boom');
   };
@@ -87,13 +104,15 @@ test('backfill failure reports and carries on', async () => {
 
 test('history not starting with a create is reported', async () => {
   const { store, runId } = await run([history.at(-1)], { loadHistory: async () => history.slice(1) });
-  assert.ok(store.reports(runId).some((r) => r.kind === 'history-not-starting-with-create'));
+  const report = store.reports(runId).find((r) => r.kind === 'history-not-starting-with-create');
+  assert.ok(report);
+  assert.match(report.detail, /^history starts with basisregisters\.address\.\w+\.v1, not a create$/);
 });
 
 const SAME = '2024-02-02T00:00:00+01:00';
 test('versieId collision', async () => {
-  const { store, runId } = await run([history[0], update(2, SAME), update(3, SAME)].map((e, i) =>
-    i === 0 ? { ...e, id: '1', data: { ...e.data, objectId: '9' } } : e));
+  const first = { ...historyJson[0], id: '1', data: { ...historyJson[0].data, objectId: '9' } };
+  const { store, runId } = await run(await eventsToRdf([first, update(2, SAME), update(3, SAME)]));
   const rows = [...store.members({ all: true })].filter((m) => m.versieId === SAME);
   assert.strictEqual(rows.length, 1);
   assert.strictEqual(rows[0].ceId, '3');
@@ -104,28 +123,78 @@ test('versieId collision', async () => {
 });
 
 test('invalid ids', async () => {
+  // edge-1 has a known schema but a non-numeric id; edge-2's schema has no payload context.
   const { store, runId, result } = await run(edge);
-  assert.deepStrictEqual(store.reports(runId).map((r) => r.kind), ['invalid-id', 'invalid-id']);
+  const reports = store.reports(runId);
+  assert.deepStrictEqual(reports.map((r) => r.kind), ['invalid-id', 'no-payload-context']);
+  assert.match(reports[0].detail, /ce:id "edge-1" is not numeric/);
   assert.strictEqual(result.applied, 0);
   assert.strictEqual(store.isProcessed(1), false);
 });
 
+test('edge-2 without a payload context gives no-payload-context', async () => {
+  const [edge2] = await eventsToRdf([edgeJson[1]], { resolve: createResolver({ fallback: {} }) });
+  assert.strictEqual(edge2.via, null);
+  const { store, runId, result } = await run([edge2]);
+  const reports = store.reports(runId);
+  assert.deepStrictEqual(reports.map((r) => r.kind), ['no-payload-context']);
+  assert.strictEqual(reports[0].detail, 'no payload context for this dataschema');
+  assert.strictEqual(reports[0].ceId, 'edge-2');
+  assert.strictEqual(result.applied, 0);
+  assert.strictEqual(result.members, 0);
+});
+
+test('no-payload-context with a numeric id is marked processed, and not reported again', async () => {
+  const [e] = await eventsToRdf([{ ...edgeJson[1], id: '42' }]);
+  assert.strictEqual(e.via, null);
+  const { store, runId, result } = await run([e]);
+  assert.deepStrictEqual(store.reports(runId).map((r) => [r.kind, r.ceId]), [['no-payload-context', '42']]);
+  assert.strictEqual(result.skipped, 1);
+  assert.strictEqual(store.isProcessed(42), true);
+  const again = await run([e], {}, store);
+  assert.deepStrictEqual(store.reports(again.runId), []);
+  assert.strictEqual(again.result.alreadyProcessed, 1);
+});
+
+test('an embedded @context gives invalid-id and the next event is still applied', async () => {
+  const bad = structuredClone(historyJson[0]);
+  bad.id = '1';
+  bad.data.objectId = '9';
+  bad.data.attributen[0]['@context'] = { huisnummer: 'https://example.org/evil' };
+  const good = { ...historyJson[0], id: '2', data: { ...historyJson[0].data, objectId: '10' } };
+  const events = await eventsToRdf([bad, good]);
+  assert.ok(events[0].error);
+  const { store, runId, result } = await run(events);
+  const reports = store.reports(runId);
+  assert.deepStrictEqual(reports.map((r) => r.kind), ['invalid-id']);
+  assert.strictEqual(reports[0].ceId, '1');
+  assert.match(reports[0].detail, /^conversion failed: .*@context/);
+  assert.strictEqual(store.isProcessed(1), false);
+  assert.strictEqual(result.applied, 1);
+  assert.strictEqual(result.members, 1);
+  assert.notStrictEqual(store.getState('10'), null);
+});
+
 test('events without data.objectId or versieId are invalid', async () => {
-  const bad = [{ id: '5', type: 'basisregisters.address.update.v1' }, { id: '6', data: { objectId: '1' } }];
+  const bad = await eventsToRdf([
+    { id: '5', type: 'basisregisters.address.update.v1', dataschema: ADRES_SCHEMA },
+    { ...update(6, SAME), data: { objectId: '1', naamruimte: NAAMRUIMTE } },
+    { ...update(7, SAME), data: { naamruimte: NAAMRUIMTE, versieId: SAME } },
+  ]);
   const { store, runId } = await run(bad);
-  assert.deepStrictEqual(store.reports(runId).map((r) => r.kind), ['invalid-id', 'invalid-id']);
+  const reports = store.reports(runId);
+  assert.deepStrictEqual(reports.map((r) => r.kind), ['invalid-id', 'invalid-id', 'invalid-id']);
+  assert.match(reports[1].detail, /versieIdentificator/);
+  assert.match(reports[2].detail, /lokaleIdentificator/);
 });
 
 test('unsafe objectId or versieId are invalid and not applied', async () => {
-  const bad = [
-    update(7, '2024-01-01T00:00:00Z', '1>x'),
-    update(8, 'x y'),
-  ];
+  const bad = await eventsToRdf([update(7, '2024-01-01T00:00:00Z', '1>x'), update(8, 'x y')]);
   const { store, runId, result } = await run(bad);
   const reports = store.reports(runId);
   assert.deepStrictEqual(reports.map((r) => r.kind), ['invalid-id', 'invalid-id']);
-  assert.match(reports[0].detail, /objectId/);
-  assert.match(reports[1].detail, /versieId/);
+  assert.match(reports[0].detail, /lokaleIdentificator/);
+  assert.match(reports[1].detail, /versieIdentificator/);
   assert.strictEqual(result.applied, 0);
   assert.strictEqual([...store.members({ all: true })].length, 0);
 });
@@ -133,7 +202,7 @@ test('unsafe objectId or versieId are invalid and not applied', async () => {
 test('last event first without loadHistory, then the full history', async () => {
   const last = history.at(-1);
   const { store } = await run([last]);
-  assert.strictEqual(store.isProcessed(last.id), false);
+  assert.strictEqual(store.isProcessed(last.sourceId), false);
   const { result } = await run(history, {}, store);
   assert.strictEqual(result.members, 31);
   assert.strictEqual(snapshot(store).length, 31);
@@ -147,7 +216,7 @@ test('a failed backfill is retried in a later call', async () => {
       throw new Error('boom');
     },
   });
-  assert.strictEqual(store.isProcessed(last.id), false);
+  assert.strictEqual(store.isProcessed(last.sourceId), false);
   const { runId, result } = await run([last], { loadHistory: async () => history }, store);
   assert.strictEqual(result.members, 31);
   assert.deepStrictEqual(store.reports(runId), []);
@@ -161,50 +230,91 @@ test('an event older than the stored state is out-of-order, skipped and not mark
   const { runId, result } = await run([missing], {}, store);
   const reports = store.reports(runId);
   assert.deepStrictEqual(reports.map((r) => r.kind), ['out-of-order']);
-  assert.strictEqual(reports[0].ceId, missing.id);
+  assert.strictEqual(reports[0].ceId, missing.sourceId);
   assert.strictEqual(result.members, 0);
   assert.strictEqual(result.skipped, 1);
-  assert.strictEqual(store.isProcessed(missing.id), false);
+  assert.strictEqual(store.isProcessed(missing.sourceId), false);
   assert.deepStrictEqual(store.getState('200357'), before);
 });
 
-const create = (attributen) => ({
-  ...history[0],
-  id: '1',
-  data: { ...history[0].data, objectId: '9', attributen },
+const create = (attributen, id = '1') => ({
+  ...historyJson[0],
+  id,
+  data: { ...historyJson[0].data, objectId: '9', attributen },
 });
 
+const ADRES = 'https://data.vlaanderen.be/ns/adres#';
+const valuesOf = (state, predicate) =>
+  state.quads.filter((q) => q.predicate.value === predicate).map((q) => q.object.value);
+
 test('mapped values that cannot be written are reported as invalid-value', async () => {
-  const { store, runId, result } = await run([
-    create([
-      { naam: 'huisnummer', oudeWaarde: null, nieuweWaarde: 5 },
-      { naam: 'status', oudeWaarde: null, nieuweWaarde: 'javascript:x' },
-      { naam: 'busnummer', oudeWaarde: null, nieuweWaarde: 'A' },
+  const { store, runId, result } = await run(
+    await eventsToRdf([
+      create([
+        { naam: 'huisnummer', oudeWaarde: null, nieuweWaarde: 5 },
+        { naam: 'status', oudeWaarde: null, nieuweWaarde: 'voorgesteld' },
+        { naam: 'busnummer', oudeWaarde: null, nieuweWaarde: 'A' },
+      ]),
     ]),
-  ]);
+  );
   assert.strictEqual(result.members, 1);
   const reports = store.reports(runId);
-  assert.deepStrictEqual(reports.map((r) => r.kind), ['invalid-value']);
-  assert.strictEqual(reports[0].ceId, '1');
-  assert.strictEqual(reports[0].objectId, '9');
-  assert.match(reports[0].detail, /huisnummer, status$/);
+  assert.deepStrictEqual(reports.map((r) => r.kind), ['invalid-value', 'invalid-value']);
+  assert.ok(reports.every((r) => r.ceId === '1' && r.objectId === '9'));
+  assert.deepStrictEqual(reports.map((r) => r.detail).sort(), [
+    'values not applied: huisnummer',
+    'values not applied: status',
+  ]);
+  const state = store.getState('9');
+  assert.deepStrictEqual(valuesOf(state, ADRES + 'huisnummer'), []);
+  assert.deepStrictEqual(valuesOf(state, ADRES + 'Adres.status'), []);
+  assert.deepStrictEqual(valuesOf(state, ADRES + 'Adresvoorstelling.busnummer'), ['A']);
+});
+
+test('a status that is not an IRI is invalid-value and leaves status unchanged', async () => {
+  const STATUS = 'https://data.vlaanderen.be/id/concept/adresstatus/inGebruik';
+  const bad = structuredClone(update(2, SAME));
+  bad.data.attributen = [{ naam: 'status', oudeWaarde: STATUS, nieuweWaarde: 'voorgesteld' }];
+  const { store, runId, result } = await run(await eventsToRdf([create(historyJson[0].data.attributen), bad]));
+  const reports = store.reports(runId);
+  assert.deepStrictEqual(reports.map((r) => [r.kind, r.ceId, r.detail]), [
+    ['invalid-value', '2', 'values not applied: status'],
+  ]);
+  assert.strictEqual(result.applied, 2);
+  assert.deepStrictEqual(valuesOf(store.getState('9'), ADRES + 'Adres.status'), [STATUS]);
 });
 
 test('attributes without a mapping are reported as unmapped-attribute', async () => {
-  const { store, runId } = await run([
-    create([
-      { naam: 'huisnummer', oudeWaarde: null, nieuweWaarde: '1' },
-      { naam: 'foo', oudeWaarde: null, nieuweWaarde: 'bar' },
+  const { store, runId } = await run(
+    await eventsToRdf([
+      create([
+        { naam: 'huisnummer', oudeWaarde: null, nieuweWaarde: '1' },
+        { naam: 'foo', oudeWaarde: null, nieuweWaarde: 'bar' },
+      ]),
     ]),
-  ]);
+  );
   const reports = store.reports(runId);
   assert.deepStrictEqual(reports.map((r) => r.kind), ['unmapped-attribute']);
-  assert.match(reports[0].detail, /\bfoo\b/);
+  assert.strictEqual(reports[0].detail, 'unmapped attributes: foo');
+});
+
+test('an attribute of an unknown cf: class is reported with its class IRI', async () => {
+  const CLS = 'https://implementatie.data.vlaanderen.be/ns/basisregisters/changefeeds#nieuwVeld';
+  const { store, runId } = await run(
+    await eventsToRdf([
+      create([
+        { naam: 'huisnummer', oudeWaarde: null, nieuweWaarde: '1' },
+        { naam: CLS, oudeWaarde: null, nieuweWaarde: 'x' },
+      ]),
+    ]),
+  );
+  const reports = store.reports(runId);
+  assert.deepStrictEqual(reports.map((r) => [r.kind, r.detail]), [['unmapped-attribute', `unmapped attributes: ${CLS}`]]);
 });
 
 test('events without a valid time or basisregisterseventtype are invalid, not thrown', async () => {
   const variant = (id, change) => {
-    const e = structuredClone(history[0]);
+    const e = structuredClone(historyJson[0]);
     e.id = String(id);
     e.data.objectId = String(id);
     change(e);
@@ -215,7 +325,7 @@ test('events without a valid time or basisregisterseventtype are invalid, not th
   const noType = variant(12, (e) => delete e.basisregisterseventtype);
   const emptyType = variant(13, (e) => (e.basisregisterseventtype = ''));
   const fractional = variant(14, (e) => (e.time = '2023-11-01T16:49:45.1702437+01:00'));
-  const { store, runId, result } = await run([noTime, badTime, noType, emptyType, fractional]);
+  const { store, runId, result } = await run(await eventsToRdf([noTime, badTime, noType, emptyType, fractional]));
   const reports = store.reports(runId);
   assert.deepStrictEqual(reports.map((r) => r.kind), ['invalid-id', 'invalid-id', 'invalid-id', 'invalid-id']);
   assert.match(reports[0].detail, /time/);
@@ -225,16 +335,18 @@ test('events without a valid time or basisregisterseventtype are invalid, not th
   assert.strictEqual(result.members, 1);
 });
 
-test('historyStartReport ignores invalid ids and fully processed histories', () => {
+test('historyStartReport ignores invalid ids and fully processed histories', async () => {
   const store = openStore();
   const tail = history.slice(1);
-  const withJunk = [{ ...history[0], id: 'x' }, ...tail];
+  const [junk] = await eventsToRdf([{ ...historyJson[0], id: 'x' }]);
+  const withJunk = [junk, ...tail];
   const report = historyStartReport(withJunk, '200357', store.isProcessed);
   assert.strictEqual(report.kind, 'history-not-starting-with-create');
-  assert.strictEqual(report.ceId, tail[0].id);
+  assert.strictEqual(report.ceId, tail[0].sourceId);
+  assert.match(report.detail, /^history starts with basisregisters\.address\.\w+\.v1, not a create$/);
   assert.strictEqual(historyStartReport(history, '200357', store.isProcessed), null);
   const runId = store.startRun();
-  for (const e of tail) store.markProcessed(e.id, runId);
+  for (const e of tail) store.markProcessed(e.sourceId, runId);
   assert.strictEqual(historyStartReport(withJunk, '200357', store.isProcessed), null);
   store.close();
 });

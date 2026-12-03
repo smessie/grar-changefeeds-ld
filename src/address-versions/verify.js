@@ -1,6 +1,37 @@
 // Pure comparison of a materialized address state with the register's address detail.
 // No I/O; inputs are never mutated.
+import { MAPPING } from './mapping.js';
+import { PREFIXES } from './prefixes.js';
+
 const TOLERANCE = 0.005;
+const ADRES_POSITIE = PREFIXES.adres + 'positie';
+const AS_GML = PREFIXES.geo + 'asGML';
+
+// Our values per MAPPING naam, read from the RDF state: IRIs and strings as strings, the boolean
+// as a boolean, and the geometry as [{ '@type': 'Punt', gml }]. Absent attributes are left out.
+export function stateValues(state) {
+  const quads = state?.quads ?? [];
+  const positions = new Set(
+    quads.filter((q) => q.predicate.value === ADRES_POSITIE).map((q) => q.object.value),
+  );
+  const out = {};
+  for (const { naam, predicate, on, expect } of Object.values(MAPPING)) {
+    const objects = quads
+      .filter((q) => q.predicate.value === predicate)
+      .filter((q) => (on === 'position' ? positions.has(q.subject.value) : q.subject.termType === 'NamedNode'))
+      .map((q) => q.object);
+    if (objects.length === 0) continue;
+    if (expect === 'point') {
+      out[naam] = objects.flatMap((node) =>
+        quads
+          .filter((q) => q.subject.value === node.value && q.predicate.value === AS_GML)
+          .map((q) => ({ '@type': 'Punt', gml: q.object.value })),
+      );
+    } else if (expect === 'boolean') out[naam] = objects[0].value === 'true';
+    else out[naam] = objects[0].value;
+  }
+  return out;
+}
 
 const lastSegment = (value) =>
   typeof value === 'string' ? value.split('/').pop() : value;
@@ -27,7 +58,7 @@ function detailPoint(geometrie) {
 }
 
 export function compareWithDetail(state, detail) {
-  const attrs = state?.attrs ?? {};
+  const attrs = stateValues(state);
   const diffs = [];
   const check = (field, ours, grar, { absentEqual = false } = {}) => {
     if (absentEqual && ours == null && grar == null) return;
