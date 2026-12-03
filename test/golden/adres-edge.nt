@@ -1,0 +1,5 @@
+<https://data.vlaanderen.be/id/ldes/adresversies> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <https://w3id.org/ldes#EventStream> .
+<https://data.vlaanderen.be/id/ldes/adresversies> <https://w3id.org/ldes#timestampPath> <http://www.w3.org/ns/prov#generatedAtTime> .
+<https://data.vlaanderen.be/id/ldes/adresversies> <https://w3id.org/ldes#versionDeleteObject> <https://www.w3.org/ns/activitystreams#Tombstone> .
+<https://data.vlaanderen.be/id/ldes/adresversies> <https://w3id.org/ldes#versionDeletePath> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> .
+<https://data.vlaanderen.be/id/ldes/adresversies> <https://w3id.org/ldes#versionOfPath> <http://purl.org/dc/terms/isVersionOf> .

@@ -1,0 +1,8 @@
+{
+  "members": 50,
+  "applied": 50,
+  "skipped": 50,
+  "reports": {
+    "unknown-object": 50
+  }
+}
