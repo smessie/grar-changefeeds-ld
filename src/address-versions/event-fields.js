@@ -75,13 +75,15 @@ export function readEvent(rdfEvent) {
       ceId: one(store, env, CE_ID, 'ce:id'),
       time: one(store, env, CE_TIME, 'ce:time'),
       type: one(store, env, CE_TYPE, 'ce:type'),
-      eventType: one(store, env, EVENTTYPE, 'cf:basisregisterseventtype'),
       objectId: one(store, root, OBJECT_ID, 'generiek:lokaleIdentificator'),
       versieId: one(store, root, VERSIE_ID, 'generiek:versieIdentificator'),
     };
     const missing = Object.values(parts).find((p) => p.detail);
     if (missing) return { ok: false, detail: missing.detail };
     const fields = Object.fromEntries(Object.entries(parts).map(([k, p]) => [k, p.value]));
+    // Optional: only present when an envelope context maps basisregisterseventtype.
+    const eventTypes = objectsOf(store, env, EVENTTYPE);
+    fields.eventType = eventTypes.length ? eventTypes[0].value : null;
 
     fields.attributes = objectsOf(store, root, ATTRIBUTEN).map((node) => {
       const types = objectsOf(store, node, RDF_TYPE);

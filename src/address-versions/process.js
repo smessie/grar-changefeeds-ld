@@ -24,9 +24,6 @@ function formatDetail(fields) {
   if (!DATE_TIME.test(fields.time)) {
     return `ce:time ${JSON.stringify(fields.time)} is not an ISO-8601 date-time with offset`;
   }
-  if (fields.eventType === '') {
-    return `cf:basisregisterseventtype ${JSON.stringify(fields.eventType)} is not a non-empty string`;
-  }
   return null;
 }
 

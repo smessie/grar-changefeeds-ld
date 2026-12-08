@@ -18,9 +18,10 @@ test('ce:type is the event type', () => {
   assert.strictEqual(q.object.value, 'basisregisters.address.create.v1');
 });
 
-test('cf extension attributes are mapped', () => {
-  assert.strictEqual(find(CF + 'basisregisterseventtype')[0].object.value, 'AddressWasProposedV2');
-  assert.strictEqual(find(CF + 'basisregisterscausationid')[0].object.value, '40e7efdb-b60d-5218-ac73-c319eb6c1132');
+test('the default envelope maps no GRAR extension attributes', () => {
+  assert.deepStrictEqual(find(CF + 'basisregisterseventtype'), []);
+  assert.deepStrictEqual(find(CF + 'basisregisterscausationid'), []);
+  assert.deepStrictEqual(envelopeDropped(create, ctx).sort(), ['basisregisterscausationid', 'basisregisterseventtype']);
 });
 
 test('ce:data is an rdf:JSON literal holding the untouched payload', () => {
@@ -30,12 +31,9 @@ test('ce:data is an rdf:JSON literal holding the untouched payload', () => {
   assert.strictEqual(JSON.parse(q.object.value).objectId, '31321111');
 });
 
-test('envelope predicates are ce:* plus exactly the two cf: extension attributes', () => {
-  const preds = new Set(quads.map((q) => q.predicate.value));
-  const cf = [...preds].filter((p) => p.startsWith(CF));
-  assert.deepStrictEqual(new Set(cf), new Set([CF + 'basisregisterseventtype', CF + 'basisregisterscausationid']));
-  const rest = [...preds].filter((p) => !p.startsWith(CF));
-  assert.ok(rest.every((p) => p.startsWith(CE)), `unexpected predicates: ${rest.filter((p) => !p.startsWith(CE))}`);
+test('envelope predicates are CloudEvents terms only', () => {
+  const preds = [...new Set(quads.map((q) => q.predicate.value))];
+  assert.ok(preds.every((p) => p.startsWith(CE)), `unexpected predicates: ${preds.filter((p) => !p.startsWith(CE))}`);
 });
 
 test('inline @context cannot redefine protected envelope terms', async () => {
@@ -44,10 +42,7 @@ test('inline @context cannot redefine protected envelope terms', async () => {
 });
 
 const extensions = loadJson(fileURLToPath(new URL('../contexts/basisregisters-extensions.jsonld', import.meta.url)));
-const withoutExtensions = () => {
-  const { basisregisterseventtype, basisregisterscausationid, ...rest } = ctx['@context'];
-  return rest;
-};
+const withoutExtensions = () => ctx['@context'];
 
 test('extra envelope context adds terms', async () => {
   const combined = { '@context': [withoutExtensions(), extensions['@context']] };

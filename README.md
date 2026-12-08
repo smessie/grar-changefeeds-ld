@@ -8,8 +8,10 @@ This is a proof of concept, part of a task for the [OSLO](https://data.vlaandere
 ## The idea
 
 A GRAR changefeed page is a JSON array of CloudEvents. Each event has an *envelope*
-(`id`, `type`, `time`, `source`, `subject`, `dataschema`, plus GRAR's extensions
+(`id`, `type`, `time`, `source`, `subject`, `dataschema`; GRAR adds the extensions
 `basisregisterseventtype` and `basisregisterscausationid`) and a *payload* in `data`.
+The default envelope context holds only CloudEvents terms. The two extensions are mapped by an optional extra context,
+enabled with `--contexts contexts/config-with-extensions.json`. Nothing depends on them.
 
 GRAR may only add a JSON-LD context through an HTTP `Link` header. We therefore split the mapping in two:
 
@@ -96,7 +98,7 @@ A context value is one of:
 applied as `"@context": [envelope.jsonld, ...extra]`. The CloudEvents terms are `@protected`, so an extra context can only
 add terms; redefining one makes the conversion fail. [`contexts/config-with-extensions.json`](contexts/config-with-extensions.json)
 enables [`contexts/basisregisters-extensions.jsonld`](contexts/basisregisters-extensions.jsonld), which holds
-`basisregisterseventtype` and `basisregisterscausationid`.
+`basisregisterseventtype` and `basisregisterscausationid`. Without it, the summary lists both under `envelopeDropped`.
 A bad config file stops the run with exit code 1 before anything is processed.
 
 ### Resolution order
@@ -188,7 +190,7 @@ The summary lists:
 - discovery problems, such as a schema that could not be fetched (`warnings`)
 - per-event errors
 
-Each event in the Turtle output starts with a comment line that shows its `ce:id`, its kind and its event type.
+Each event in the Turtle output starts with a comment line that shows its `ce:id` and its kind (for a correction event the kind reads `correction.update` and so on).
 
 ### Consumer-side safeguards
 
@@ -207,7 +209,7 @@ Feed B reads the RDF that feed A's contexts produce, not GRAR's raw JSON:
 - An adapter ([`src/event-rdf.js`](src/event-rdf.js)) converts each event to quads with the envelope context and the
   payload context that is found for its `dataschema`, the same way feed A does.
 - An accessor ([`src/address-versions/event-fields.js`](src/address-versions/event-fields.js)) reads the event fields
-  (`ce:id`, `objectId`, `versieId`, `time`, event type and the attributes) from those quads.
+  (`ce:id`, `objectId`, `versieId`, `time`, the optional event type and the attributes) from those quads.
 - A mapping table ([`src/address-versions/mapping.js`](src/address-versions/mapping.js)), keyed by the class IRI that the
   payload context gives each attribute (`cf:status`, `cf:huisnummer`, …), says which OSLO predicate it becomes, on which
   node (address or position) and which value type is expected.
@@ -277,7 +279,7 @@ Reports are kept per run. The kinds are:
 - `transform-skipped`: transform events are not applied.
 - `unsupported-object`: an event type that is not an address event.
 - `versieId-collision`: two events produce the same versioned PURI.
-- `invalid-id`: an event with a missing or malformed id, `objectId`, `versieId`, `time` or `basisregisterseventtype`.
+- `invalid-id`: an event with a missing or malformed id, `objectId`, `versieId` or `time`.
 - `history-not-starting-with-create`: the first event of a history is not a create.
 - `backfill-failed`: the history for `--bootstrap` could not be loaded.
 - `unmapped-attribute`: an attribute without an OSLO mapping.
@@ -328,6 +330,7 @@ Feed B used to read GRAR's JSON. Its output is the same on the fixtures, except 
   of a list were written. JSON-LD drops an invalid item silently, so the rest of the list would be incomplete.
 - Two entries for the same `naam` in one event are reported as `duplicate-attribute` and neither is applied, because RDF loses their order.
 - A missing `oudeWaarde`, `null` and `[]` are indistinguishable. An empty list counts as a clear.
+- Members carry `cf:basisregisterseventtype` only with the extensions config.
 - Some report details read differently: `oudeWaarde-mismatch` shows N-Triples terms, and `invalid-id` names the missing RDF field.
 
 This changes the report counts in three cases:

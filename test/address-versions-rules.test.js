@@ -259,7 +259,7 @@ test('version update without attributes emits a member', async () => {
   assert.deepEqual(member.quads, s0.quads);
   assert.equal(member.versieId, 'v2');
   assert.equal(member.ceId, '2');
-  assert.equal(member.eventType, 'Test_update');
+  assert.equal(member.eventType, null);
   assert.equal(state.versieId, 'v2');
   assert.deepEqual(reports, []);
 });

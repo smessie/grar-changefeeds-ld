@@ -11,8 +11,21 @@ const CF = 'https://implementatie.data.vlaanderen.be/ns/basisregisters/changefee
 const events = loadJson(new URL('../fixtures/adres-events.json', import.meta.url));
 const byId = (id) => events.find((e) => e.id === id);
 
-test('create event: fields and attributes', async () => {
+const envelopeWithExtensions = {
+  '@context': [
+    loadJson(new URL('../contexts/envelope.jsonld', import.meta.url))['@context'],
+    loadJson(new URL('../contexts/basisregisters-extensions.jsonld', import.meta.url))['@context'],
+  ],
+};
+
+test('eventType is null without the extension context', async () => {
   const r = readEvent(await eventToRdf(byId('5920028')));
+  assert.equal(r.ok, true);
+  assert.equal(r.fields.eventType, null);
+});
+
+test('create event: fields and attributes', async () => {
+  const r = readEvent(await eventToRdf(byId('5920028'), { envelopeContext: envelopeWithExtensions }));
   assert.equal(r.ok, true);
   const f = r.fields;
   assert.equal(f.ceId, '5920028');

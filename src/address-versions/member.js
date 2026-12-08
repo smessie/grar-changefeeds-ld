@@ -41,7 +41,7 @@ export function memberQuads(record) {
   add(s, P.generiek + 'lokaleIdentificator', str(objectId));
   add(s, P.generiek + 'naamruimte', str(NAAMRUIMTE));
   add(s, P.ce + 'id', str(ceId));
-  add(s, P.cf + 'basisregisterseventtype', str(eventType));
+  if (typeof eventType === 'string' && eventType !== '') add(s, P.cf + 'basisregisterseventtype', str(eventType));
 
   if (tombstone) return q;
 

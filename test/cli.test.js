@@ -21,8 +21,8 @@ test('counts per event kind, nothing dropped, no errors', () => {
 });
 
 test('turtle has a comment line per event and parses', () => {
-  assert.match(result.turtle, /^# ce:id 5920028 — create — AddressWasProposedV2$/m);
-  assert.match(result.turtle, /^# ce:id 5920004 — delete — AddressWasRemovedBecauseStreetNameWasRemoved$/m);
+  assert.match(result.turtle, /^# ce:id 5920028 — create$/m);
+  assert.match(result.turtle, /^# ce:id 5920004 — delete$/m);
   const quads = new Parser({ format: 'Turtle' }).parse(result.turtle);
   assert.ok(quads.length > 0);
 });
@@ -67,12 +67,18 @@ test('fetchPage throws a clear error when GRAR_API_KEY is unset', async () => {
   }
 });
 
+test('the comment line has no event type and a correction keeps its kind', async () => {
+  const r = await summarize([{ ...events[1], type: 'basisregisters.address.correction.update.v1' }]);
+  assert.deepStrictEqual(r.counts, { 'correction.update': 1 });
+  assert.match(r.turtle, /^# ce:id \d+ — correction\.update$/m);
+});
+
 test('control characters in event values cannot inject Turtle via the comment line', async () => {
   const bad = { ...events[1], id: 'x\n<http://evil> <http://evil> <http://evil> .', type: 'basisregisters.address.cre\rate.v1', basisregisterseventtype: 'a b' };
   const r = await summarize([bad]);
   const quads = new Parser({ format: 'Turtle' }).parse(r.turtle);
   assert.ok(!quads.some((q) => q.subject.value === 'http://evil'));
-  assert.match(r.turtle, /^# ce:id x <http:\/\/evil> <http:\/\/evil> <http:\/\/evil> \. — /m);
+  assert.match(r.turtle, /^# ce:id x <http:\/\/evil> <http:\/\/evil> <http:\/\/evil> \. — cre ate$/m);
 });
 
 test('fetchPage never follows redirects (the API key must not leave the origin)', async () => {
@@ -102,8 +108,7 @@ test('fetchPage never follows redirects (the API key must not leave the origin)'
 
 test('envelope keys without a term are reported in envelopeDropped', async () => {
   const r = await summarize([{ ...events[1], foo: 'bar', foo2: 1 }, { ...events[2], foo: 'baz' }]);
-  assert.deepStrictEqual(r.envelopeDropped, ['foo', 'foo2']);
-  assert.deepStrictEqual((await summarize(events)).envelopeDropped, []);
+  assert.deepStrictEqual(r.envelopeDropped, ['basisregisterscausationid', 'basisregisterseventtype', 'foo', 'foo2']);
 });
 
 test('inline @context cannot redefine protected envelope terms', async () => {

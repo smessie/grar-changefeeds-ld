@@ -18,8 +18,13 @@ const defaultEnvelopeCtx = loadJson(new URL('../contexts/envelope.jsonld', impor
 // Untrusted values go into a Turtle comment: strip anything that could end the line.
 const oneLine = (v) => String(v).replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ');
 
-// Third segment of "basisregisters.address.create.v1" -> "create".
-const kindOf = (type) => String(type).split('.')[2] ?? String(type);
+// Third segment of "basisregisters.address.create.v1" -> "create"; corrections keep their prefix
+// ("basisregisters.address.correction.update.v1" -> "correction.update").
+const kindOf = (type) => {
+  const parts = String(type).split('.');
+  if (parts[2] === 'correction' && parts[3]) return `correction.${parts[3]}`;
+  return parts[2] ?? String(type);
+};
 
 function toTurtle(quads) {
   let out = '';
@@ -58,7 +63,7 @@ export async function summarize(events, opts = {}) {
       if (payload.context === null) noContext.push(event.id);
       payload.dropped.forEach((k) => dropped.add(k));
       envelopeDropped(event, envelopeCtx).forEach((k) => envDropped.add(k));
-      turtle += `\n# ce:id ${oneLine(event.id)} — ${oneLine(kind)} — ${oneLine(event.basisregisterseventtype)}\n`;
+      turtle += `\n# ce:id ${oneLine(event.id)} — ${oneLine(kind)}\n`;
       turtle += toTurtle(envelope);
       if (payload.quads.length) turtle += '\n' + toTurtle(payload.quads);
     } catch (e) {

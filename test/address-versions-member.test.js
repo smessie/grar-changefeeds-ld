@@ -107,3 +107,11 @@ test('the position and geometry nodes are relabelled per event, the base subject
   assert.deepEqual(geometries.map((q) => q.object.value).sort(), [`b${m.ceId}_g0`, `b${m.ceId}_g1`]);
   assert.ok(quads.every((q) => q.subject.termType !== 'BlankNode' || q.subject.value.startsWith(`b${m.ceId}_`)));
 });
+
+test('no basisregisterseventtype triple when eventType is null', async () => {
+  const m = await lastMember();
+  const predicate = PREFIXES.cf + 'basisregisterseventtype';
+  assert.equal(objects(memberQuads({ ...m, eventType: 'Some' }), predicate).length, 1);
+  assert.equal(objects(memberQuads({ ...m, eventType: null }), predicate).length, 0);
+  assert.equal(objects(memberQuads({ ...m, eventType: '' }), predicate).length, 0);
+});

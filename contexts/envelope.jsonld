@@ -6,14 +6,6 @@
     "DateTime": "http://www.w3.org/2001/XMLSchema#dateTime",
     "String": "http://www.w3.org/2001/XMLSchema#string",
     "URI": "http://www.w3.org/2001/XMLSchema#anyURI",
-    "basisregisterscausationid": {
-      "@id": "https://implementatie.data.vlaanderen.be/ns/basisregisters/changefeeds#basisregisterscausationid",
-      "@type": "http://www.w3.org/2001/XMLSchema#string"
-    },
-    "basisregisterseventtype": {
-      "@id": "https://implementatie.data.vlaanderen.be/ns/basisregisters/changefeeds#basisregisterseventtype",
-      "@type": "http://www.w3.org/2001/XMLSchema#string"
-    },
     "data": {
       "@id": "https://w3id.org/cloudevents#data",
       "@type": "@json"

@@ -16,8 +16,8 @@ export const FIXTURES = [
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-// Runs feed B over one fixture with --all; returns sorted N-Triples lines and the summary subset.
-export function runFixture(fixture) {
+// Runs feed B over one fixture with --all (extraArgs are appended to the CLI arguments); returns sorted N-Triples lines and the summary subset.
+export function runFixture(fixture, extraArgs = []) {
   const dir = mkdtempSync(join(tmpdir(), 'av-golden-'));
   const res = spawnSync(
     process.execPath,
@@ -28,6 +28,7 @@ export function runFixture(fixture) {
       '--all',
       '--db', join(dir, 'b.sqlite'),
       '--out', dir,
+      ...extraArgs,
     ],
     { cwd: root, encoding: 'utf8', env: { ...process.env, GRAR_API_KEY: '' } },
   );
@@ -44,7 +45,7 @@ export function runFixture(fixture) {
 // `node --test` also picks this file up; it must not rewrite the golden files then.
 if (process.argv[1] === fileURLToPath(import.meta.url) && !process.env.NODE_TEST_CONTEXT) {
   for (const fixture of FIXTURES) {
-    const { lines, summary } = runFixture(fixture);
+    const { lines, summary } = runFixture(fixture, ['--contexts', 'contexts/config-with-extensions.json']);
     writeFileSync(join(root, 'test/golden', `${fixture}.nt`), lines.join('\n') + (lines.length ? '\n' : ''));
     writeFileSync(join(root, 'test/golden', `${fixture}.reports.json`), JSON.stringify(summary, null, 2) + '\n');
     console.log(fixture, lines.length, JSON.stringify(summary));

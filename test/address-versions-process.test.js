@@ -338,7 +338,7 @@ test('an attribute of an unknown cf: class is reported with its class IRI', asyn
   assert.deepStrictEqual(reports.map((r) => [r.kind, r.detail]), [['unmapped-attribute', `unmapped attributes: ${CLS}`]]);
 });
 
-test('events without a valid time or basisregisterseventtype are invalid, not thrown', async () => {
+test('events without a valid time are invalid, not thrown', async () => {
   const variant = (id, change) => {
     const e = structuredClone(historyJson[0]);
     e.id = String(id);
@@ -348,16 +348,12 @@ test('events without a valid time or basisregisterseventtype are invalid, not th
   };
   const noTime = variant(10, (e) => delete e.time);
   const badTime = variant(11, (e) => (e.time = 'yesterday'));
-  const noType = variant(12, (e) => delete e.basisregisterseventtype);
-  const emptyType = variant(13, (e) => (e.basisregisterseventtype = ''));
   const fractional = variant(14, (e) => (e.time = '2023-11-01T16:49:45.1702437+01:00'));
-  const { store, runId, result } = await run(await eventsToRdf([noTime, badTime, noType, emptyType, fractional]));
+  const { store, runId, result } = await run(await eventsToRdf([noTime, badTime, fractional]));
   const reports = store.reports(runId);
-  assert.deepStrictEqual(reports.map((r) => r.kind), ['invalid-id', 'invalid-id', 'invalid-id', 'invalid-id']);
+  assert.deepStrictEqual(reports.map((r) => r.kind), ['invalid-id', 'invalid-id']);
   assert.match(reports[0].detail, /time/);
   assert.match(reports[1].detail, /time/);
-  assert.match(reports[2].detail, /basisregisterseventtype/);
-  assert.match(reports[3].detail, /basisregisterseventtype/);
   assert.strictEqual(result.members, 1);
 });
 
