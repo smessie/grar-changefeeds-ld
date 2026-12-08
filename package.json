@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "test": "node --disable-warning=ExperimentalWarning --test",
-    "address-versions": "node --disable-warning=ExperimentalWarning src/address-versions.js"
+    "address-versions": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/address-versions.js",
+    "feed": "node --env-file-if-exists=.env src/cli.js"
   },
   "dependencies": {
     "jsonld": "^9.0.0",
