@@ -64,3 +64,10 @@ test('an array-valued envelope entry applies the terms of every context in it', 
   assert.ok(preds.includes('https://example.test/alpha'));
   assert.ok(preds.includes('https://example.test/beta'));
 });
+
+test('a config entry whose file has an array @context yields a flat @context', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+  writeFileSync(join(dir, 'inner.jsonld'), JSON.stringify({ '@context': [{ a: 'https://x/a' }, [{ b: 'https://x/b' }]] }));
+  const doc = await loadContextValue(['./inner.jsonld', { c: 'https://x/c' }], { baseDir: dir });
+  assert.deepStrictEqual(doc['@context'], [{ a: 'https://x/a' }, { b: 'https://x/b' }, { c: 'https://x/c' }]);
+});

@@ -48,7 +48,7 @@ export async function materialize(value, loadString) {
     if (isObject(v) && Object.hasOwn(v, '@context')) return v['@context'];
     return v;
   };
-  if (Array.isArray(value)) return { '@context': await Promise.all(value.map(one)) };
+  if (Array.isArray(value)) return { '@context': (await Promise.all(value.map(one))).flat(Infinity) };
   if (isObject(value) && Object.hasOwn(value, '@context')) return value;
   return { '@context': await one(value) };
 }
@@ -77,5 +77,5 @@ export async function envelopeContextOf(config, { fetchUrl = fetchConfiguredCont
   const doc = JSON.parse(readFileSync(ENVELOPE_PATH, 'utf8'));
   if (!config.envelope.length) return doc;
   const extras = await Promise.all(config.envelope.map((v) => loadContextValue(v, { baseDir: config.baseDir, fetchUrl })));
-  return { '@context': [doc['@context'], ...extras.flatMap((x) => [x['@context']].flat())] };
+  return { '@context': [doc['@context'], ...extras.flatMap((x) => [x['@context']].flat(Infinity))] };
 }
