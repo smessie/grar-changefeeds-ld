@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readConfig, loadContextValue } from '../src/config.js';
+import { readConfig, loadContextValue, envelopeContextOf } from '../src/config.js';
 import { createResolver } from '../src/discover.js';
 import { loadJson } from '../src/rdf.js';
 
@@ -49,4 +49,18 @@ test('config URL failure is a warning', async () => {
   assert.strictEqual(res.via, null);
   assert.strictEqual(res.context, null);
   assert.match(res.warnings[0], /config context for S: HTTP 503/);
+});
+
+test('an array-valued envelope entry applies the terms of every context in it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cfg-'));
+  writeFileSync(join(dir, 'a.jsonld'), JSON.stringify({ '@context': { alpha: 'https://example.test/alpha' } }));
+  writeFileSync(join(dir, 'b.jsonld'), JSON.stringify({ '@context': { beta: 'https://example.test/beta' } }));
+  const path = join(dir, 'config.json');
+  writeFileSync(path, JSON.stringify({ envelope: [['./a.jsonld', './b.jsonld']], payload: {} }));
+  const doc = await envelopeContextOf(readConfig(path));
+  const { envelopeToQuads } = await import('../src/rdf.js');
+  const event = { specversion: '1.0', id: '1', source: 'https://example.test/s', type: 't', alpha: 'x', beta: 'y' };
+  const preds = (await envelopeToQuads(event, doc)).map((q) => q.predicate.value);
+  assert.ok(preds.includes('https://example.test/alpha'));
+  assert.ok(preds.includes('https://example.test/beta'));
 });

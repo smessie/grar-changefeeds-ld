@@ -77,5 +77,5 @@ export async function envelopeContextOf(config, { fetchUrl = fetchConfiguredCont
   const doc = JSON.parse(readFileSync(ENVELOPE_PATH, 'utf8'));
   if (!config.envelope.length) return doc;
   const extras = await Promise.all(config.envelope.map((v) => loadContextValue(v, { baseDir: config.baseDir, fetchUrl })));
-  return { '@context': [doc['@context'], ...extras.map((x) => x['@context'])] };
+  return { '@context': [doc['@context'], ...extras.flatMap((x) => [x['@context']].flat())] };
 }
