@@ -42,6 +42,7 @@ export const REPORT = Object.freeze({
   correctionHistoryOnly: 'correction-history-only',
 });
 
+export const TRANSFORM_SKIPPED_DETAIL = 'transform events are not applied';
 export const CATEGORIES = ['gemistEvent', 'inhoudCorrectie'];
 
 const CORRECTION_TYPE = /^basisregisters\.address\.correction\.(create|update|delete|transform)\.v\d+$/;
@@ -214,7 +215,7 @@ export function applyEvent(prev, fields, { skip = new Set() } = {}) {
   if (correction && fields.invloed !== true) {
     return skipped(REPORT.correctionHistoryOnly, 'correction affects history only; not applied');
   }
-  if (kind === 'transform') return skipped(REPORT.transformSkipped, 'transform events are not applied');
+  if (kind === 'transform') return skipped(REPORT.transformSkipped, TRANSFORM_SKIPPED_DETAIL);
   const attributes = fields.attributes ?? [];
   const versieId = effectiveVersieId(fields);
   const expect = correction && fields.categorie === 'inhoudCorrectie' ? 'foute' : 'oude';

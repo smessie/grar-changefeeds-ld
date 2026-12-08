@@ -1,6 +1,6 @@
 // Orchestrator: apply per-event RDF (RdfEvent from src/event-rdf.js) in ascending ce:id order,
 // with resume, backfill from history and versieId collision reporting.
-import { applyEvent, kindOf, isCorrection, CATEGORIES, effectiveVersieId, REPORT } from './rules.js';
+import { applyEvent, kindOf, isCorrection, CATEGORIES, effectiveVersieId, REPORT, TRANSFORM_SKIPPED_DETAIL } from './rules.js';
 import { readEvent, readCeId, readEnvelope } from './event-fields.js';
 import { MAPPING } from './mapping.js';
 import { PREFIXES } from './prefixes.js';
@@ -56,7 +56,7 @@ function inspect(rdfEvent) {
     return {
       final: true,
       ceId: envelopeId,
-      report: { kind: REPORT.transformSkipped, ceId: envelopeId, objectId: null, detail: 'transform events are not applied' },
+      report: { kind: REPORT.transformSkipped, ceId: envelopeId, objectId: null, detail: TRANSFORM_SKIPPED_DETAIL },
     };
   }
   if (rdfEvent?.via === null) {
