@@ -276,7 +276,9 @@ Reports are kept per run. The kinds are:
 - `update-after-delete`, `delete-after-delete`: an event on a deleted address.
 - `unknown-object`: an update or delete on an address without state; the event stays unprocessed.
 - `out-of-order`: an event older than the last event applied to that address; it is skipped and stays unprocessed.
-- `transform-skipped`: transform events are not applied.
+- `transform-skipped`: transform events (`address.transform` and `address.correction.transform`) are not applied.
+- `correction-history-only`: a correction whose `invloedOpHuidigeToestand` is not `true`; it is not applied and the state stays as it was.
+- `event-annulled`: an event whose `data` is `null`; it is skipped and marked processed.
 - `unsupported-object`: an event type that is not an address event.
 - `versieId-collision`: two events produce the same versioned PURI.
 - `invalid-id`: an event with a missing or malformed id, `objectId`, `versieId` or `time`.
@@ -285,12 +287,48 @@ Reports are kept per run. The kinds are:
 - `unmapped-attribute`: an attribute without an OSLO mapping.
 - `invalid-value`: a mapped attribute whose value has an unexpected type or is not a safe http(s) IRI; it is not written.
 - `no-payload-context`: the `dataschema` of the event has no payload context, or the lookup of that context failed (the detail then names the warning); the event is not applied.
-  It is marked processed only when the lookup succeeded and found no context, and the event has a numeric id; after a failed lookup it stays unprocessed.
+  An event with a `dataschema` and an address event type stays unprocessed, so a rerun with an updated config picks it up. An event without a `dataschema`, or of another type, is marked processed when its id is numeric.
 - `duplicate-attribute`: one event holds two entries for the same `naam`; neither is applied.
 - `state-repaired`: with `--repair`, the state of an address was rebuilt from its history (names the address and
   the number of missed events written).
 
 Only `http(s)` IRIs without unsafe characters are written. Any other value of an IRI attribute is reported as `invalid-value`.
+
+### Correction events
+
+Besides the plain create, update and delete events, GRAR publishes corrections:
+`basisregisters.address.correction.create.v1`, `.update.v1`, `.delete.v1` and `.transform.v1`.
+A correction repairs an earlier event, so each one says which event it concerns and why.
+Its payload has `correctieCategorie` (`gemistEvent`: a change that was never published, or `inhoudCorrectie`:
+a published event had wrong content), `corrigeert` (the feed position `id` and the `time`, the `versieId`, of the corrected event),
+`invloedOpHuidigeToestand` (does it change the current state?), an optional `reden`, and per attribute a `foutieveWaarde`.
+A correction without a valid `correctieCategorie` or `corrigeert.time` is reported as `invalid-id`.
+
+What feed B does:
+
+| Event | Result |
+|---|---|
+| correction with `invloedOpHuidigeToestand` not `true` | `correction-history-only`; not applied |
+| `correction.transform` | `transform-skipped`; it has no `objectId` |
+| `correction.create` | applied as a create; on a live address it replaces the state without `create-on-existing` |
+| `correction.update`, `gemistEvent` | applied as an update, the stored state is compared with `oudeWaarde` |
+| `correction.update`, `inhoudCorrectie` | applied as an update, the stored state is compared with `foutieveWaarde` (a difference is an `oudeWaarde-mismatch`; `--repair` works as usual) |
+| `correction.delete` | applied as a delete, giving a tombstone |
+| `data: null` (annulled event) | `event-annulled`; skipped, marked processed |
+
+A member that corrects the content of an earlier version (`inhoudCorrectie`) carries `prov:wasRevisionOf` pointing at the
+versioned PURI of the corrected version (`corrigeert.time`). A `gemistEvent` has no such link, as there was no earlier version to revise.
+
+**The version URI of a correction is provisional.** The `versieId` of the member is the one in `data` when there is one,
+and otherwise the `time` of the correction event. An `inhoudCorrectie` whose `versieId` equals `corrigeert.time` also gets the
+event `time`: otherwise it would replace the member of the faulty version, which was published and must stay. This may change
+once it is confirmed which `versieId` a correction gets.
+
+The schemas of the correction events are not known yet, so the shipped `contexts/config.json` has no entry for them. Such an
+event is reported as `no-payload-context` and, because it has a `dataschema`, stays unprocessed: a later run with an updated
+config picks it up. An event without a `dataschema` is also reported as `no-payload-context`, but marked processed.
+[`fixtures/adres-corrections.json`](fixtures/adres-corrections.json) holds invented correction events;
+`test/fixtures/config-corrections.json` maps their invented schema to the payload context.
 
 ### `--bootstrap` and `--repair`
 

@@ -1,0 +1,313 @@
+[
+  {
+    "specversion": "1.0",
+    "id": "8001",
+    "time": "2026-12-01T09:00:00.1234567+01:00",
+    "type": "basisregisters.address.create.v1",
+    "source": "https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/adressen",
+    "datacontenttype": "application/json",
+    "dataschema": "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json",
+    "subject": "https://data.vlaanderen.be/id/adres/900001",
+    "data": {
+      "objectId": "900001",
+      "naamruimte": "https://data.vlaanderen.be/id/adres",
+      "versieId": "2026-12-01T09:00:00+01:00",
+      "nisCodes": [
+        "23100"
+      ],
+      "attributen": [
+        {
+          "naam": "status",
+          "oudeWaarde": null,
+          "nieuweWaarde": "https://data.vlaanderen.be/id/concept/adresstatus/voorgesteld"
+        },
+        {
+          "naam": "huisnummer",
+          "oudeWaarde": null,
+          "nieuweWaarde": "1"
+        }
+      ]
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "8002",
+    "time": "2026-12-01T10:00:00.2345678+01:00",
+    "type": "basisregisters.address.update.v1",
+    "source": "https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/adressen",
+    "datacontenttype": "application/json",
+    "dataschema": "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json",
+    "subject": "https://data.vlaanderen.be/id/adres/900001",
+    "data": {
+      "objectId": "900001",
+      "naamruimte": "https://data.vlaanderen.be/id/adres",
+      "versieId": "2026-12-01T10:00:00+01:00",
+      "nisCodes": [
+        "23100"
+      ],
+      "attributen": [
+        {
+          "naam": "status",
+          "oudeWaarde": "https://data.vlaanderen.be/id/concept/adresstatus/voorgesteld",
+          "nieuweWaarde": "https://data.vlaanderen.be/id/concept/adresstatus/gehistoreerd"
+        }
+      ]
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "8003",
+    "time": "2026-12-01T11:00:00.3456789+01:00",
+    "type": "basisregisters.address.correction.update.v1",
+    "source": "https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/adressen",
+    "datacontenttype": "application/json",
+    "dataschema": "https://example.test/schemas/adres-correctie.json",
+    "subject": "https://data.vlaanderen.be/id/adres/900001",
+    "data": {
+      "objectId": "900001",
+      "naamruimte": "https://data.vlaanderen.be/id/adres",
+      "nisCodes": [
+        "23100"
+      ],
+      "invloedOpHuidigeToestand": true,
+      "reden": "Status foutief gehistoreerd",
+      "correctieCategorie": "inhoudCorrectie",
+      "corrigeert": {
+        "id": "8002",
+        "time": "2026-12-01T10:00:00+01:00"
+      },
+      "attributen": [
+        {
+          "naam": "status",
+          "oudeWaarde": "https://data.vlaanderen.be/id/concept/adresstatus/voorgesteld",
+          "foutieveWaarde": "https://data.vlaanderen.be/id/concept/adresstatus/gehistoreerd",
+          "nieuweWaarde": "https://data.vlaanderen.be/id/concept/adresstatus/inGebruik"
+        }
+      ]
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "8004",
+    "time": "2026-12-01T12:00:00.4567890+01:00",
+    "type": "basisregisters.address.correction.update.v1",
+    "source": "https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/adressen",
+    "datacontenttype": "application/json",
+    "dataschema": "https://example.test/schemas/adres-correctie.json",
+    "subject": "https://data.vlaanderen.be/id/adres/900001",
+    "data": {
+      "objectId": "900001",
+      "naamruimte": "https://data.vlaanderen.be/id/adres",
+      "versieId": "2026-12-01T12:00:00+01:00",
+      "nisCodes": [
+        "23100"
+      ],
+      "invloedOpHuidigeToestand": true,
+      "reden": "Gemiste wijziging van het huisnummer",
+      "correctieCategorie": "gemistEvent",
+      "corrigeert": {
+        "id": "8003",
+        "time": "2026-12-01T11:00:00+01:00"
+      },
+      "attributen": [
+        {
+          "naam": "huisnummer",
+          "oudeWaarde": "1",
+          "foutieveWaarde": null,
+          "nieuweWaarde": "2"
+        }
+      ]
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "8005",
+    "time": "2026-12-01T13:00:00.5678901+01:00",
+    "type": "basisregisters.address.correction.update.v1",
+    "source": "https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/adressen",
+    "datacontenttype": "application/json",
+    "dataschema": "https://example.test/schemas/adres-correctie.json",
+    "subject": "https://data.vlaanderen.be/id/adres/900001",
+    "data": {
+      "objectId": "900001",
+      "naamruimte": "https://data.vlaanderen.be/id/adres",
+      "versieId": "2026-12-01T13:00:00+01:00",
+      "nisCodes": [
+        "23100"
+      ],
+      "invloedOpHuidigeToestand": false,
+      "reden": "Enkel de geschiedenis wijzigt",
+      "correctieCategorie": "gemistEvent",
+      "corrigeert": {
+        "id": "8004",
+        "time": "2026-12-01T12:00:00+01:00"
+      },
+      "attributen": [
+        {
+          "naam": "huisnummer",
+          "oudeWaarde": "2",
+          "foutieveWaarde": null,
+          "nieuweWaarde": "3"
+        }
+      ]
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "8006",
+    "time": "2026-12-01T14:00:00.6789012+01:00",
+    "type": "basisregisters.address.correction.create.v1",
+    "source": "https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/adressen",
+    "datacontenttype": "application/json",
+    "dataschema": "https://example.test/schemas/adres-correctie.json",
+    "subject": "https://data.vlaanderen.be/id/adres/900001",
+    "data": {
+      "objectId": "900001",
+      "naamruimte": "https://data.vlaanderen.be/id/adres",
+      "versieId": "2026-12-01T09:00:00+01:00",
+      "nisCodes": [
+        "23100"
+      ],
+      "invloedOpHuidigeToestand": true,
+      "reden": "Create met foutieve inhoud",
+      "correctieCategorie": "inhoudCorrectie",
+      "corrigeert": {
+        "id": "8001",
+        "time": "2026-12-01T09:00:00+01:00"
+      },
+      "attributen": [
+        {
+          "naam": "status",
+          "oudeWaarde": null,
+          "foutieveWaarde": null,
+          "nieuweWaarde": "https://data.vlaanderen.be/id/concept/adresstatus/inGebruik"
+        },
+        {
+          "naam": "huisnummer",
+          "oudeWaarde": null,
+          "foutieveWaarde": null,
+          "nieuweWaarde": "2"
+        }
+      ]
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "8007",
+    "time": "2026-12-01T15:00:00.7890123+01:00",
+    "type": "basisregisters.address.create.v1",
+    "source": "https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/adressen",
+    "datacontenttype": "application/json",
+    "dataschema": "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json",
+    "subject": "https://data.vlaanderen.be/id/adres/900002",
+    "data": {
+      "objectId": "900002",
+      "naamruimte": "https://data.vlaanderen.be/id/adres",
+      "versieId": "2026-12-01T15:00:00+01:00",
+      "nisCodes": [
+        "23100"
+      ],
+      "attributen": [
+        {
+          "naam": "status",
+          "oudeWaarde": null,
+          "nieuweWaarde": "https://data.vlaanderen.be/id/concept/adresstatus/voorgesteld"
+        },
+        {
+          "naam": "huisnummer",
+          "oudeWaarde": null,
+          "nieuweWaarde": "7"
+        }
+      ]
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "8008",
+    "time": "2026-12-01T16:00:00.8901234+01:00",
+    "type": "basisregisters.address.correction.delete.v1",
+    "source": "https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/adressen",
+    "datacontenttype": "application/json",
+    "dataschema": "https://example.test/schemas/adres-correctie.json",
+    "subject": "https://data.vlaanderen.be/id/adres/900002",
+    "data": {
+      "objectId": "900002",
+      "naamruimte": "https://data.vlaanderen.be/id/adres",
+      "versieId": "2026-12-01T16:00:00+01:00",
+      "nisCodes": [
+        "23100"
+      ],
+      "invloedOpHuidigeToestand": true,
+      "reden": "Adres bestond niet",
+      "correctieCategorie": "gemistEvent",
+      "corrigeert": {
+        "id": "8007",
+        "time": "2026-12-01T15:00:00+01:00"
+      },
+      "attributen": []
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "8009",
+    "time": "2026-12-01T17:00:00.9012345+01:00",
+    "type": "basisregisters.address.correction.transform.v1",
+    "source": "https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/adressen",
+    "datacontenttype": "application/json",
+    "dataschema": "https://example.test/schemas/adres-correctie.json",
+    "subject": "https://data.vlaanderen.be/id/adres/900001",
+    "data": {
+      "invloedOpHuidigeToestand": true,
+      "correctieCategorie": "gemistEvent",
+      "corrigeert": {
+        "id": "8008",
+        "time": "2026-12-01T16:00:00+01:00"
+      },
+      "transformatie": {
+        "vanId": "https://data.vlaanderen.be/id/adres/900001",
+        "naarId": "https://data.vlaanderen.be/id/adres/900003"
+      },
+      "attributen": []
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "8010",
+    "type": "basisregisters.address.update.v1",
+    "subject": "https://data.vlaanderen.be/id/adres/900001",
+    "data": null
+  },
+  {
+    "specversion": "1.0",
+    "id": "8011",
+    "time": "2026-12-01T18:00:00.0123456+01:00",
+    "type": "basisregisters.address.correction.update.v1",
+    "source": "https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/adressen",
+    "datacontenttype": "application/json",
+    "dataschema": "https://example.test/schemas/adres-correctie.json",
+    "subject": "https://data.vlaanderen.be/id/adres/900001",
+    "data": {
+      "objectId": "900001",
+      "naamruimte": "https://data.vlaanderen.be/id/adres",
+      "versieId": "2026-12-01T18:00:00+01:00",
+      "nisCodes": [
+        "23100"
+      ],
+      "invloedOpHuidigeToestand": true,
+      "reden": "Onbekende categorie",
+      "correctieCategorie": "x",
+      "corrigeert": {
+        "id": "8004",
+        "time": "2026-12-01T12:00:00+01:00"
+      },
+      "attributen": [
+        {
+          "naam": "huisnummer",
+          "oudeWaarde": "2",
+          "foutieveWaarde": null,
+          "nieuweWaarde": "4"
+        }
+      ]
+    }
+  }
+]

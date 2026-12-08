@@ -18,7 +18,17 @@ const expectedOf = (fixture) => ({
   summary: { ...JSON.parse(readFileSync(golden(`${fixture}.reports.json`), 'utf8')), ...EXPECTED[fixture] },
 });
 
-for (const fixture of FIXTURES) {
+for (const { name: fixture, args } of FIXTURES) {
+  if (args) {
+    test(`golden output of ${fixture}`, () => {
+      const { lines, summary } = runFixture(fixture, args);
+      const expected = expectedOf(fixture);
+      assert.deepEqual(summary, expected.summary);
+      assert.deepEqual(lines, expected.lines);
+    });
+    continue;
+  }
+
   test(`golden output of ${fixture} with the extensions config`, () => {
     const { lines, summary } = runFixture(fixture, ['--contexts', 'contexts/config-with-extensions.json']);
     const expected = expectedOf(fixture);

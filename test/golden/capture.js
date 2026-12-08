@@ -1,5 +1,5 @@
 // Captures the current output of feed B as golden files.
-// Usage: node test/golden/capture.js
+// Usage: node test/golden/capture.js [fixture-name]  (without a name: all fixtures)
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,11 +7,15 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Parser, Writer } from 'n3';
 
+const WITH_EXTENSIONS = ['--contexts', 'contexts/config-with-extensions.json'];
+
+// `args` is the single run of a fixture; without it the fixture runs twice (extensions config and default config) in the golden test.
 export const FIXTURES = [
-  'staging-adres-200357-history',
-  'adres-events',
-  'adres-edge',
-  'staging-adressen-pagina-59190',
+  { name: 'staging-adres-200357-history' },
+  { name: 'adres-events' },
+  { name: 'adres-edge' },
+  { name: 'staging-adressen-pagina-59190' },
+  { name: 'adres-corrections', args: ['--contexts', 'test/fixtures/config-corrections.json'] },
 ];
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -44,8 +48,9 @@ export function runFixture(fixture, extraArgs = []) {
 
 // `node --test` also picks this file up; it must not rewrite the golden files then.
 if (process.argv[1] === fileURLToPath(import.meta.url) && !process.env.NODE_TEST_CONTEXT) {
-  for (const fixture of FIXTURES) {
-    const { lines, summary } = runFixture(fixture, ['--contexts', 'contexts/config-with-extensions.json']);
+  const only = process.argv[2];
+  for (const { name: fixture, args = WITH_EXTENSIONS } of FIXTURES.filter((f) => !only || f.name === only)) {
+    const { lines, summary } = runFixture(fixture, args);
     writeFileSync(join(root, 'test/golden', `${fixture}.nt`), lines.join('\n') + (lines.length ? '\n' : ''));
     writeFileSync(join(root, 'test/golden', `${fixture}.reports.json`), JSON.stringify(summary, null, 2) + '\n');
     console.log(fixture, lines.length, JSON.stringify(summary));

@@ -1,0 +1,11 @@
+{
+  "members": 7,
+  "applied": 7,
+  "skipped": 3,
+  "reports": {
+    "transform-skipped": 1,
+    "event-annulled": 1,
+    "invalid-id": 1,
+    "correction-history-only": 1
+  }
+}
