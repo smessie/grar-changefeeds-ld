@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyEvent, kindOf, versionPuri, basePuri, REPORT } from '../src/address-versions/rules.js';
+import {
+  applyEvent, kindOf, versionPuri, basePuri, REPORT, isCorrection, effectiveVersieId, CATEGORIES,
+} from '../src/address-versions/rules.js';
 import { eventToRdf } from '../src/event-rdf.js';
 import { readEvent } from '../src/address-versions/event-fields.js';
 import { PREFIXES as P } from '../src/address-versions/member.js';
@@ -12,7 +14,9 @@ const history = JSON.parse(
 );
 
 let seq = 0;
-function ev(id, kind, objectId, versieId, attrs = [], extra = {}) {
+// attrs: [naam, oudeWaarde, nieuweWaarde, foutieveWaarde?]. correction: extra data fields of a
+// correction event (invloedOpHuidigeToestand, correctieCategorie, corrigeert, ...). A null versieId is left out.
+function ev(id, kind, objectId, versieId, attrs = [], extra = {}, correction = {}) {
   return {
     id: String(id),
     type: `basisregisters.address.${kind}.v1`,
@@ -23,8 +27,14 @@ function ev(id, kind, objectId, versieId, attrs = [], extra = {}) {
     data: {
       objectId,
       naamruimte: 'https://data.vlaanderen.be/id/adres',
-      versieId,
-      attributen: attrs.map(([naam, oudeWaarde, nieuweWaarde]) => ({ naam, oudeWaarde, nieuweWaarde })),
+      ...(versieId === null ? {} : { versieId }),
+      attributen: attrs.map(([naam, oudeWaarde, nieuweWaarde, foutieveWaarde]) => ({
+        naam,
+        oudeWaarde,
+        nieuweWaarde,
+        ...(foutieveWaarde === undefined ? {} : { foutieveWaarde }),
+      })),
+      ...correction,
     },
     ...extra,
   };
@@ -326,4 +336,115 @@ test('does not mutate inputs', async () => {
   r.member.quads.push('y');
   assert.equal(JSON.stringify(prev), pc);
   assert.equal(JSON.stringify(fields), fc);
+});
+
+const ST = 'https://data.vlaanderen.be/id/concept/adresstatus/';
+const corr = (categorie, corrigeertTime, invloed = true) => ({
+  invloedOpHuidigeToestand: invloed,
+  correctieCategorie: categorie,
+  corrigeert: { id: '77', time: corrigeertTime },
+});
+const statusOf = (state, id) => onAddress(state, id, STATUS).map((v) => v.value);
+const live = async (status = 'gehistoreerd') =>
+  (await apply(null, ev(1, 'create', '5', 'v1', [['status', null, ST + status]]))).state;
+
+test('kindOf and isCorrection on correction types', () => {
+  for (const k of ['create', 'update', 'delete', 'transform']) {
+    assert.equal(kindOf(`basisregisters.address.correction.${k}.v1`), k);
+    assert.equal(isCorrection(`basisregisters.address.correction.${k}.v1`), true);
+    assert.equal(isCorrection(`basisregisters.address.${k}.v1`), false);
+  }
+  assert.equal(kindOf('basisregisters.address.correction.v1'), null);
+  assert.equal(isCorrection('basisregisters.address.correction.v1'), false);
+  assert.equal(isCorrection(undefined), false);
+  assert.deepEqual(CATEGORIES, ['gemistEvent', 'inhoudCorrectie']);
+  assert.equal(REPORT.eventAnnulled, 'event-annulled');
+  assert.equal(REPORT.correctionHistoryOnly, 'correction-history-only');
+});
+
+test('effectiveVersieId falls back to ce:time', () => {
+  const type = 'basisregisters.address.correction.update.v1';
+  assert.equal(effectiveVersieId({ type, versieId: null, time: 'T' }), 'T');
+  assert.equal(effectiveVersieId({ type, versieId: 'A', corrigeertVersieId: 'A', categorie: 'inhoudCorrectie', time: 'T' }), 'T');
+  assert.equal(effectiveVersieId({ type, versieId: 'B', corrigeertVersieId: 'A', categorie: 'inhoudCorrectie', time: 'T' }), 'B');
+  assert.equal(effectiveVersieId({ type, versieId: 'A', corrigeertVersieId: 'A', categorie: 'gemistEvent', time: 'T' }), 'A');
+  assert.equal(effectiveVersieId({ type: 'basisregisters.address.update.v1', versieId: 'A', time: 'T' }), 'A');
+  assert.equal(effectiveVersieId({ type: 'basisregisters.address.update.v1', versieId: null, time: 'T' }), null);
+});
+
+test('history-only correction is skipped', async () => {
+  const s0 = await live();
+  for (const invloed of [false, null]) {
+    const c = corr('inhoudCorrectie', 'v1', invloed);
+    if (invloed === null) delete c.invloedOpHuidigeToestand;
+    const r = await apply(s0, ev(2, 'correction.update', '5', 'v2', [['status', ST + 'x', ST + 'inGebruik', ST + 'gehistoreerd']], {}, c));
+    assert.equal(r.state, s0);
+    assert.equal(r.member, null);
+    assert.equal(r.skipped, true);
+    assert.deepEqual(r.reports.map((x) => x.kind), [REPORT.correctionHistoryOnly]);
+  }
+});
+
+test('inhoudCorrectie compares with foutieveWaarde', async () => {
+  const s0 = await live('gehistoreerd');
+  const r = await apply(
+    s0,
+    ev(2, 'correction.update', '5', 'v2', [['status', ST + 'voorgesteld', ST + 'inGebruik', ST + 'gehistoreerd']], {}, corr('inhoudCorrectie', 'v1')),
+  );
+  assert.deepEqual(r.reports, []);
+  assert.deepEqual(statusOf(r.state, '5'), [ST + 'inGebruik']);
+  assert.equal(r.member.revisionOf, versionPuri('5', 'v1'));
+  assert.equal(r.member.puri, versionPuri('5', 'v2'));
+});
+
+test('absent foutieveWaarde means expected empty', async () => {
+  const s0 = await live('gehistoreerd');
+  const r = await apply(
+    s0,
+    ev(2, 'correction.update', '5', 'v2', [['status', ST + 'voorgesteld', ST + 'inGebruik']], {}, corr('inhoudCorrectie', 'v1')),
+  );
+  assert.deepEqual(r.reports.map((x) => x.kind), [REPORT.oudeWaardeMismatch]);
+  const empty = await apply(
+    s0,
+    ev(3, 'correction.update', '5', 'v3', [['status', ST + 'voorgesteld', ST + 'inGebruik', []]], {}, corr('inhoudCorrectie', 'v1')),
+  );
+  assert.deepEqual(empty.reports.map((x) => x.kind), [REPORT.oudeWaardeMismatch]);
+});
+
+test('gemistEvent update compares with oudeWaarde', async () => {
+  const s0 = await live('voorgesteld');
+  const r = await apply(
+    s0,
+    ev(2, 'correction.update', '5', 'v2', [['status', ST + 'voorgesteld', ST + 'inGebruik']], {}, corr('gemistEvent', 'v1')),
+  );
+  assert.deepEqual(r.reports, []);
+  assert.deepEqual(statusOf(r.state, '5'), [ST + 'inGebruik']);
+  assert.equal(r.member.revisionOf, null);
+});
+
+test('correction.create on a live address replaces without create-on-existing', async () => {
+  const s0 = await live('voorgesteld');
+  const r = await apply(
+    s0,
+    ev(2, 'correction.create', '5', 'v2', [['status', null, ST + 'inGebruik']], {}, corr('inhoudCorrectie', 'v1')),
+  );
+  assert.deepEqual(r.reports, []);
+  assert.deepEqual(statusOf(r.state, '5'), [ST + 'inGebruik']);
+  assert.equal(r.member.revisionOf, versionPuri('5', 'v1'));
+});
+
+test('correction.delete deletes', async () => {
+  const s0 = await live();
+  const r = await apply(s0, ev(2, 'correction.delete', '5', 'v2', [], {}, corr('gemistEvent', 'v1')));
+  assert.equal(r.state.deleted, true);
+  assert.equal(r.member.tombstone, true);
+  assert.equal(r.member.revisionOf, null);
+});
+
+test('correction.transform is skipped, also for history-only', async () => {
+  const f = { type: 'basisregisters.address.correction.transform.v1', ceId: '9', invloed: true, objectId: null };
+  const r = applyEvent(null, f);
+  assert.deepEqual(r.reports.map((x) => x.kind), [REPORT.transformSkipped]);
+  const h = applyEvent(null, { ...f, invloed: false });
+  assert.deepEqual(h.reports.map((x) => x.kind), [REPORT.correctionHistoryOnly]);
 });

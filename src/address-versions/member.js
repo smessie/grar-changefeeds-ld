@@ -18,12 +18,13 @@ const dateTime = (v) => literal(v, nn(P.xsd + 'dateTime'));
 const isIri = (v) => typeof v === 'string' && SAFE_IRI.test(v);
 
 export function memberQuads(record) {
-  const { puri, objectId, versieId, ceId, time, eventType, tombstone, quads } = record;
+  const { puri, objectId, versieId, ceId, time, eventType, tombstone, revisionOf, quads } = record;
   // Defence in depth: process.js validates these before a member is ever stored.
   if (!isIri(puri)) throw new Error(`unsafe member IRI ${JSON.stringify(puri)}`);
   if (typeof objectId !== 'string' || !/^\d+$/.test(objectId)) {
     throw new Error(`objectId ${JSON.stringify(objectId)} is not numeric`);
   }
+  if (revisionOf != null && !isIri(revisionOf)) throw new Error(`unsafe revision IRI ${JSON.stringify(revisionOf)}`);
   const s = nn(puri);
   const q = [];
   const add = (subject, predicate, object) => q.push(quad(subject, nn(predicate), object));
@@ -37,6 +38,7 @@ export function memberQuads(record) {
   }
   add(s, P.dcterms + 'isVersionOf', nn(basePuri(objectId)));
   add(s, P.prov + 'generatedAtTime', dateTime(time));
+  if (revisionOf) add(s, P.prov + 'wasRevisionOf', nn(revisionOf));
   add(s, P.generiek + 'versieIdentificator', str(versieId));
   add(s, P.generiek + 'lokaleIdentificator', str(objectId));
   add(s, P.generiek + 'naamruimte', str(NAAMRUIMTE));

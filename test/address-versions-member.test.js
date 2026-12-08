@@ -115,3 +115,14 @@ test('no basisregisterseventtype triple when eventType is null', async () => {
   assert.equal(objects(memberQuads({ ...m, eventType: null }), predicate).length, 0);
   assert.equal(objects(memberQuads({ ...m, eventType: '' }), predicate).length, 0);
 });
+
+test('wasRevisionOf triple', async () => {
+  const m = await lastMember();
+  const plain = memberQuads({ ...m, revisionOf: null });
+  assert.equal(objects(plain, PREFIXES.prov + 'wasRevisionOf').length, 0);
+  const rev = 'https://data.vlaanderen.be/id/adres/200357/2026-01-01T00:00:00+01:00';
+  const quads = memberQuads({ ...m, revisionOf: rev });
+  assert.ok(has(quads, m.puri, PREFIXES.prov + 'wasRevisionOf', rev));
+  assert.equal(objects(quads, PREFIXES.prov + 'wasRevisionOf')[0].termType, 'NamedNode');
+  assert.throws(() => memberQuads({ ...m, revisionOf: 'javascript:x' }), /unsafe/);
+});

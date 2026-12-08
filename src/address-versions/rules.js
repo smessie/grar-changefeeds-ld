@@ -38,12 +38,32 @@ export const REPORT = Object.freeze({
   noPayloadContext: 'no-payload-context',
   duplicateAttribute: 'duplicate-attribute',
   stateRepaired: 'state-repaired',
+  eventAnnulled: 'event-annulled',
+  correctionHistoryOnly: 'correction-history-only',
 });
 
-// The third segment of a basisregisters.address.* CloudEvents type, else null.
+export const CATEGORIES = ['gemistEvent', 'inhoudCorrectie'];
+
+const CORRECTION_TYPE = /^basisregisters\.address\.correction\.[^.]+\.v\d+$/;
+export const isCorrection = (type) => typeof type === 'string' && CORRECTION_TYPE.test(type);
+
+// The kind of a basisregisters.address.* CloudEvents type, else null. A correction gives the kind it
+// corrects ("correction.update" -> "update"); a type with no kind after "correction" gives null.
 export function kindOf(type) {
   if (typeof type !== 'string' || !type.startsWith(ADDRESS_PREFIX)) return null;
-  return type.split('.')[2] ?? null;
+  const parts = type.split('.');
+  if (parts[2] === 'correction') return isCorrection(type) ? parts[3] : null;
+  return parts[2] ?? null;
+}
+
+// The versieId a member is stored under. A correction without one, or an inhoudCorrectie that reuses the
+// versieId of the version it corrects, takes the event's ce:time, so it cannot replace that version's member.
+export function effectiveVersieId(fields) {
+  const { versieId } = fields;
+  if (!isCorrection(fields.type)) return versieId;
+  if (versieId === null || versieId === undefined) return fields.time;
+  if (fields.categorie === 'inhoudCorrectie' && versieId === fields.corrigeertVersieId) return fields.time;
+  return versieId;
 }
 
 export { SAFE_IRI };
@@ -122,13 +142,15 @@ function serializeState({ address, position }, subject) {
   return keyed.map(([, q]) => q);
 }
 
-// Applies the mapped attributes of one event to the parsed state. With compare, `oude` is checked
-// against the current values first (update); without, it is ignored (create).
-function applyAttributes(parsed, attributes, { skip, compare, report }) {
+// Applies the mapped attributes of one event to the parsed state. With compare, the `expect` field
+// (`oude`, or `foute` for a content correction) is checked against the current values first (update);
+// without, it is ignored (create).
+function applyAttributes(parsed, attributes, { skip, compare, report, expect = 'oude' }) {
   const counts = new Map();
   for (const { cls } of attributes) counts.set(cls, (counts.get(cls) ?? 0) + 1);
   const duplicates = new Set();
-  for (const { cls, oude, nieuwe } of attributes) {
+  for (const attribute of attributes) {
+    const { cls, nieuwe } = attribute;
     const def = cls === null ? undefined : Object.hasOwn(MAPPING, cls) ? MAPPING[cls] : undefined;
     if (!def || skip.has(cls)) continue;
     if (counts.get(cls) > 1) {
@@ -138,7 +160,7 @@ function applyAttributes(parsed, attributes, { skip, compare, report }) {
     }
     const map = def.on === 'position' ? parsed.position : parsed.address;
     if (compare) {
-      const expected = keysOf(oude);
+      const expected = keysOf(attribute[expect] ?? []);
       const current = keysOf(map.get(def.predicate) ?? []);
       if (!sameKeys(expected, current)) {
         report(
@@ -156,8 +178,12 @@ function applyAttributes(parsed, attributes, { skip, compare, report }) {
   }
 }
 
-function member(fields, quads, tombstone) {
-  const { objectId, versieId } = fields;
+function member(fields, versieId, quads, tombstone) {
+  const { objectId } = fields;
+  const revisionOf =
+    isCorrection(fields.type) && fields.categorie === 'inhoudCorrectie' && fields.corrigeertVersieId
+      ? versionPuri(objectId, fields.corrigeertVersieId)
+      : null;
   return {
     puri: versionPuri(objectId, versieId),
     objectId,
@@ -166,6 +192,7 @@ function member(fields, quads, tombstone) {
     time: fields.time,
     eventType: fields.eventType,
     tombstone,
+    revisionOf,
     quads: [...quads],
   };
 }
@@ -183,16 +210,21 @@ export function applyEvent(prev, fields, { skip = new Set() } = {}) {
   });
 
   if (kind === null) return skipped(REPORT.unsupportedObject, `unsupported event type ${fields?.type}`);
+  const correction = isCorrection(fields.type);
+  if (correction && fields.invloed !== true) {
+    return skipped(REPORT.correctionHistoryOnly, 'correction affects history only; not applied');
+  }
   if (kind === 'transform') return skipped(REPORT.transformSkipped, 'transform events are not applied');
   const attributes = fields.attributes ?? [];
-  const versieId = fields.versieId;
+  const versieId = effectiveVersieId(fields);
+  const expect = correction && fields.categorie === 'inhoudCorrectie' ? 'foute' : 'oude';
   const subject = basePuri(objectId);
 
   const versionOf = (parsed, reports) => {
     const quads = serializeState(parsed, subject);
     return {
       state: { quads, deleted: false, versieId },
-      member: member(fields, quads, false),
+      member: member(fields, versieId, quads, false),
       reports,
       skipped: false,
     };
@@ -200,7 +232,7 @@ export function applyEvent(prev, fields, { skip = new Set() } = {}) {
 
   if (kind === 'create') {
     const reports = [];
-    if (prev && !prev.deleted) {
+    if (prev && !prev.deleted && !correction) {
       reports.push(report(REPORT.createOnExisting, 'create on a live address; state replaced'));
     }
     const parsed = { address: new Map(), position: new Map() };
@@ -220,14 +252,14 @@ export function applyEvent(prev, fields, { skip = new Set() } = {}) {
     if (kind === 'delete') {
       return {
         state: { quads: [], deleted: true, versieId },
-        member: member(fields, [], true),
+        member: member(fields, versieId, [], true),
         reports: [],
         skipped: false,
       };
     }
     const reports = [];
     const parsed = parseState(prev.quads, subject);
-    applyAttributes(parsed, attributes, { skip, compare: true, report: (k, d) => reports.push(report(k, d)) });
+    applyAttributes(parsed, attributes, { skip, compare: true, expect, report: (k, d) => reports.push(report(k, d)) });
     return versionOf(parsed, reports);
   }
 

@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS member (
   event_type TEXT,
   tombstone INTEGER NOT NULL,
   quads TEXT NOT NULL,
-  run_id INTEGER NOT NULL
+  run_id INTEGER NOT NULL,
+  revision_of TEXT
 );
 CREATE INDEX IF NOT EXISTS member_run ON member (run_id, ce_id);
 CREATE INDEX IF NOT EXISTS member_ce ON member (ce_id);
@@ -54,6 +55,7 @@ const toMember = (row) => ({
   time: row.time,
   eventType: row.event_type,
   tombstone: row.tombstone === 1,
+  revisionOf: row.revision_of ?? null,
   quads: fromText(row.quads),
 });
 
@@ -67,6 +69,10 @@ export function openStore(path = ':memory:') {
   // State files from before the out-of-order guard lack state.ce_id.
   if (!db.prepare('PRAGMA table_info(state)').all().some((c) => c.name === 'ce_id')) {
     db.exec('ALTER TABLE state ADD COLUMN ce_id INTEGER');
+  }
+  // Member tables from before content corrections lack member.revision_of.
+  if (!db.prepare('PRAGMA table_info(member)').all().some((c) => c.name === 'revision_of')) {
+    db.exec('ALTER TABLE member ADD COLUMN revision_of TEXT');
   }
 
   const q = {
@@ -87,12 +93,13 @@ export function openStore(path = ':memory:') {
     getMember: db.prepare('SELECT * FROM member WHERE puri = ?'),
     putMember: db.prepare(
       `INSERT INTO member
-         (puri, object_id, versie_id, ce_id, time, event_type, tombstone, quads, run_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         (puri, object_id, versie_id, ce_id, time, event_type, tombstone, quads, run_id, revision_of)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (puri) DO UPDATE SET
          object_id = excluded.object_id, versie_id = excluded.versie_id,
          ce_id = excluded.ce_id, time = excluded.time, event_type = excluded.event_type,
-         tombstone = excluded.tombstone, quads = excluded.quads, run_id = excluded.run_id`,
+         tombstone = excluded.tombstone, quads = excluded.quads, run_id = excluded.run_id,
+         revision_of = excluded.revision_of`,
     ),
     addReport: db.prepare(
       'INSERT INTO report (run_id, kind, ce_id, object_id, detail) VALUES (?, ?, ?, ?, ?)',
@@ -144,6 +151,7 @@ export function openStore(path = ':memory:') {
         record.tombstone ? 1 : 0,
         toText(record.quads),
         runId,
+        record.revisionOf ?? null,
       );
       return old ? toMember(old) : null;
     },

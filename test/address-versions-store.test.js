@@ -29,6 +29,7 @@ const rec = (ceId, puri = `https://data.vlaanderen.be/id/adres/1/${ceId}`) => ({
   time: '2024-01-01T00:00:00Z',
   eventType: 'AddressWasRegistered',
   tombstone: false,
+  revisionOf: null,
   quads: QUADS,
 });
 
@@ -164,4 +165,34 @@ test('a state with a geometry round-trips as equal sorted N-Triples', () => {
   assert.ok(got.every((x) => x.subject.termType !== 'BlankNode' || ['pos', 'g0'].includes(x.subject.value)));
   assert.strictEqual(got[4].object.value, QUADS[4].object.value);
   store.close();
+});
+
+test('revisionOf round-trips and old member tables get the column', () => {
+  const store = openStore();
+  const rev = 'https://data.vlaanderen.be/id/adres/1/old';
+  const run = store.startRun();
+  store.putMember({ ...rec('2'), revisionOf: rev }, run);
+  store.putMember(rec('3'), run);
+  const got = [...store.members({ all: true })];
+  assert.strictEqual(got[0].revisionOf, rev);
+  assert.strictEqual(got[1].revisionOf, null);
+  store.close();
+
+  const dir = mkdtempSync(join(tmpdir(), 'av-store-'));
+  try {
+    const path = join(dir, 'old.sqlite');
+    const old = new DatabaseSync(path);
+    old.exec(`CREATE TABLE member (puri TEXT PRIMARY KEY, object_id TEXT NOT NULL, versie_id TEXT NOT NULL,
+      ce_id INTEGER NOT NULL, time TEXT, event_type TEXT, tombstone INTEGER NOT NULL, quads TEXT NOT NULL,
+      run_id INTEGER NOT NULL);
+      INSERT INTO member VALUES ('https://data.vlaanderen.be/id/adres/1/1', '1', '1', 1, NULL, NULL, 0, '', 1);`);
+    old.close();
+    const upgraded = openStore(path);
+    assert.strictEqual([...upgraded.members({ all: true })][0].revisionOf, null);
+    upgraded.putMember({ ...rec('2'), revisionOf: rev }, 1);
+    assert.strictEqual([...upgraded.members({ all: true })][1].revisionOf, rev);
+    upgraded.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
