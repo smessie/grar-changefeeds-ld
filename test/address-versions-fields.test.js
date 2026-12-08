@@ -159,3 +159,12 @@ test('readEnvelope reads type and dataschema', async () => {
   assert.deepEqual(readEnvelope(await rdfOf(e)), { ceId: '900', type: e.type, dataschema: e.dataschema });
   assert.deepEqual(readEnvelope({ quads: [] }), { ceId: null, type: null, dataschema: null });
 });
+
+test('more than one versieId makes the event unreadable', async () => {
+  const r = await eventToRdf(byId('5920028'));
+  const root = r.quads.find((q) => q.predicate.value === 'https://data.vlaanderen.be/ns/generiek#versieIdentificator').subject;
+  r.quads.push(quad(root, namedNode('https://data.vlaanderen.be/ns/generiek#versieIdentificator'), literal('other')));
+  const out = readEvent(r);
+  assert.equal(out.ok, false);
+  assert.match(out.detail, /versieIdentificator/);
+});

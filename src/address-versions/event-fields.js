@@ -97,8 +97,12 @@ export function readEvent(rdfEvent) {
     const missing = Object.values(parts).find((p) => p.detail);
     if (missing) return { ok: false, detail: missing.detail };
     const fields = Object.fromEntries(Object.entries(parts).map(([k, p]) => [k, p.value]));
-    // Optional here: a missing versieId is reported by the process, not the accessor.
-    fields.versieId = objectsOf(store, root, VERSIE_ID)[0]?.value ?? null;
+    // Optional here: a missing versieId is reported by the process, not the accessor. More than one is invalid.
+    const versieIds = objectsOf(store, root, VERSIE_ID);
+    if (versieIds.length > 1) {
+      return { ok: false, detail: `expected at most one generiek:versieIdentificator, found ${versieIds.length}` };
+    }
+    fields.versieId = versieIds[0]?.value ?? null;
     // Optional: only present when an envelope context maps basisregisterseventtype.
     const eventTypes = objectsOf(store, env, EVENTTYPE);
     fields.eventType = eventTypes.length ? eventTypes[0].value : null;
