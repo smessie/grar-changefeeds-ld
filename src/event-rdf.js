@@ -1,7 +1,7 @@
 import { envelopeToQuads, payloadToQuads, loadJson } from './rdf.js';
 import { createResolver } from './discover.js';
 
-const envelopeCtx = loadJson(new URL('../contexts/envelope.jsonld', import.meta.url));
+const defaultEnvelopeCtx = loadJson(new URL('../contexts/envelope.jsonld', import.meta.url));
 
 // Blank-node labels must stay unique across every event converted in this process.
 let counter = 0;
@@ -9,12 +9,13 @@ let counter = 0;
 // Converts one JSON CloudEvent to RDF. Never throws: a failure gives { error, quads: [] }.
 // A missing or unknown dataschema is not an error: via is null and only the envelope is returned.
 // warnings: why the context lookup failed (fetch errors); empty when the lookup succeeded.
+// envelopeContext is the envelope document (default contexts/envelope.jsonld; see envelopeContextOf in config.js).
 // opts.index overrides the counter that numbers the blank-node prefixes (e<n>env_, e<n>pay_).
-export async function eventToRdf(event, { resolve, index } = {}) {
+export async function eventToRdf(event, { resolve, envelopeContext = defaultEnvelopeCtx, index } = {}) {
   const n = index ?? counter++;
   const sourceId = String(event?.id ?? '');
   try {
-    const envelope = await envelopeToQuads(event, envelopeCtx, { blankNodePrefix: `e${n}env_` });
+    const envelope = await envelopeToQuads(event, envelopeContext, { blankNodePrefix: `e${n}env_` });
     const resolved = await (resolve ?? createResolver())(event.dataschema);
     const payload = await payloadToQuads(event, { resolved, blankNodePrefix: `e${n}pay_` });
     return {
@@ -30,8 +31,8 @@ export async function eventToRdf(event, { resolve, index } = {}) {
   }
 }
 
-export async function eventsToRdf(events, { resolve = createResolver() } = {}) {
+export async function eventsToRdf(events, { resolve = createResolver(), envelopeContext } = {}) {
   const out = [];
-  for (const event of events) out.push(await eventToRdf(event, { resolve }));
+  for (const event of events) out.push(await eventToRdf(event, { resolve, envelopeContext }));
   return out;
 }

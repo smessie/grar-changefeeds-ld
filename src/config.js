@@ -68,3 +68,14 @@ export async function loadContextValue(value, { baseDir, fetchUrl = fetchConfigu
     return JSON.parse(readFileSync(resolve(baseDir, s), 'utf8'));
   });
 }
+
+const ENVELOPE_PATH = fileURLToPath(new URL('../contexts/envelope.jsonld', import.meta.url));
+
+// The envelope context document: contexts/envelope.jsonld, followed by the configured extra contexts.
+// The CloudEvents terms are @protected, so an extra context can only add terms.
+export async function envelopeContextOf(config, { fetchUrl = fetchConfiguredContext } = {}) {
+  const doc = JSON.parse(readFileSync(ENVELOPE_PATH, 'utf8'));
+  if (!config.envelope.length) return doc;
+  const extras = await Promise.all(config.envelope.map((v) => loadContextValue(v, { baseDir: config.baseDir, fetchUrl })));
+  return { '@context': [doc['@context'], ...extras.map((x) => x['@context'])] };
+}

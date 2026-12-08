@@ -82,7 +82,7 @@ function droppedKeys(value, info, out = new Set()) {
 
 // Top-level event keys (other than "data", which has its own context) with no envelope term.
 export function envelopeDropped(event, envelopeCtx) {
-  const terms = new Set(Object.keys(envelopeCtx['@context'] ?? envelopeCtx));
+  const terms = new Set([envelopeCtx['@context'] ?? envelopeCtx].flat().flatMap((c) => (c && typeof c === 'object' ? Object.keys(c) : [])));
   return Object.keys(event).filter((k) => k !== 'data' && !k.startsWith('@') && !knownKey(k, terms));
 }
 

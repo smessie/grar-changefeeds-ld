@@ -2,17 +2,21 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { loadJson } from './rdf.js';
 import { fetchPageWithHeaders } from './fetch-page.js';
 import { summarize } from './summarize.js';
-import { createResolver } from './discover.js';
+import { createResolver, fetchSchema } from './discover.js';
+import { DEFAULT_CONFIG_PATH, readConfig, envelopeContextOf } from './config.js';
 import { SIMULATIONS, simulatedResolver } from './simulate.js';
 
 const USAGE = `Usage:
   node src/cli.js adressen <pagina...>        fetch pages (needs GRAR_API_KEY)
   node src/cli.js --file <events.json> [name] convert a local JSON array of events
-Option:
+Options:
+  --contexts <file>   payload and envelope contexts (default ${DEFAULT_CONFIG_PATH})
+  --discover <x-jsonld-context|anchor>...
+                      also look for payload contexts this way when the config has none (in the order given)
   --simulate <${SIMULATIONS.join('|')}>  find payload contexts as if GRAR had adopted that option`;
 
-async function convert(events, name, resolve) {
-  const { turtle, ...summary } = await summarize(events, { resolve });
+async function convert(events, name, resolve, envelopeContext) {
+  const { turtle, ...summary } = await summarize(events, { resolve, envelopeContext });
   mkdirSync('out', { recursive: true });
   writeFileSync(`out/${name}.ttl`, turtle);
   return summary;
@@ -30,11 +34,46 @@ if (simIndex !== -1) {
   }
 }
 
+const DISCOVER = ['x-jsonld-context', 'anchor'];
+let contexts = DEFAULT_CONFIG_PATH;
+const ctxIndex = args.indexOf('--contexts');
+if (ctxIndex !== -1) {
+  contexts = args[ctxIndex + 1];
+  args.splice(ctxIndex, 2);
+  if (contexts === undefined || contexts.startsWith('--')) {
+    console.error(USAGE);
+    process.exit(1);
+  }
+}
+// --discover takes one or more values and may be repeated.
+const discover = [];
+for (let i = args.indexOf('--discover'); i !== -1; i = args.indexOf('--discover')) {
+  let n = 1;
+  while (DISCOVER.includes(args[i + n])) discover.push(args[i + n++]);
+  if (n === 1) {
+    console.error(USAGE);
+    process.exit(1);
+  }
+  args.splice(i, n);
+}
+
+let config;
+let envelopeContext;
+try {
+  config = readConfig(contexts);
+  envelopeContext = await envelopeContextOf(config);
+} catch (e) {
+  console.error(e.message);
+  process.exit(1);
+}
+// Schemas are fetched only when asked for with --discover x-jsonld-context.
+const loadSchema = discover.includes('x-jsonld-context') ? fetchSchema : undefined;
+
 const [first, ...rest] = args;
 if (first === '--file' && rest[0]) {
   const name = rest[1] ?? (simulate ? `local-${simulate}` : 'local');
-  const resolve = simulate ? simulatedResolver(simulate) : undefined;
-  console.log(JSON.stringify(await convert(loadJson(rest[0]), name, resolve), null, 2));
+  const resolve = simulate ? simulatedResolver(simulate) : createResolver({ config, discover, loadSchema });
+  console.log(JSON.stringify(await convert(loadJson(rest[0]), name, resolve, envelopeContext), null, 2));
 } else if (first === 'adressen' && rest.length) {
   for (const pagina of rest) {
     try {
@@ -42,8 +81,8 @@ if (first === '--file' && rest[0]) {
       // Live: the configured contexts; discovery (x-jsonld-context, anchored Link header) is opt-in.
       const resolve = simulate
         ? simulatedResolver(simulate)
-        : createResolver({ linkHeader: page.link, base: page.url });
-      const summary = await convert(page.events, `adressen-${pagina}`, resolve);
+        : createResolver({ config, discover, loadSchema, linkHeader: page.link, base: page.url });
+      const summary = await convert(page.events, `adressen-${pagina}`, resolve, envelopeContext);
       console.log(JSON.stringify({ pagina, ...summary }, null, 2));
     } catch (e) {
       console.error(`pagina ${pagina}: ${e.message}`);

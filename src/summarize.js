@@ -13,7 +13,7 @@ const PREFIXES = {
 };
 const HEADER = Object.entries(PREFIXES).map(([p, i]) => `@prefix ${p}: <${i}> .\n`).join('');
 
-const envelopeCtx = loadJson(new URL('../contexts/envelope.jsonld', import.meta.url));
+const defaultEnvelopeCtx = loadJson(new URL('../contexts/envelope.jsonld', import.meta.url));
 
 // Untrusted values go into a Turtle comment: strip anything that could end the line.
 const oneLine = (v) => String(v).replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ');
@@ -31,10 +31,12 @@ function toTurtle(quads) {
 
 // Converts events to Turtle and reports what the contexts did and did not cover.
 // A failing event is recorded in `errors` and does not stop the rest.
+// opts.envelopeContext replaces the envelope document (see envelopeContextOf in config.js).
 // opts.resolve (from discover.js createResolver) finds each payload context; by default only the
 // configured contexts are used. `discovery` counts events per route (x-jsonld-context, link-anchor, config, none).
 export async function summarize(events, opts = {}) {
   const resolve = opts.resolve ?? createResolver();
+  const envelopeCtx = opts.envelopeContext ?? defaultEnvelopeCtx;
   const discovery = {};
   const warnings = new Set();
   const counts = {};

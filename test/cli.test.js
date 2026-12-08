@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { Parser } from 'n3';
 import { loadJson } from '../src/rdf.js';
@@ -156,4 +157,34 @@ test('schemas and contexts are only fetched from allow-listed https hosts', asyn
   await assert.rejects(fetchSchema('https://evil.example/adres.json'), /untrusted host/);
   await assert.rejects(fetchSchema('http://docs.basisregisters.staging-vlaanderen.be/x.json'), /untrusted host/);
   await assert.rejects(fetchContext('https://docs.basisregisters.staging-vlaanderen.be/ctx.jsonld'), /untrusted host/);
+});
+
+const runCli = (args) =>
+  spawnSync(process.execPath, ['src/cli.js', ...args], { encoding: 'utf8', env: { ...process.env, GRAR_API_KEY: '' } });
+
+test('--discover is required for schema fetching', () => {
+  const res = runCli(['--file', 'fixtures/adres-events.json', 'discover-test']);
+  assert.equal(res.status, 0, res.stderr);
+  const summary = JSON.parse(res.stdout);
+  assert.deepStrictEqual(summary.discovery, { config: 3 });
+  assert.deepStrictEqual(summary.warnings, []);
+});
+
+test('bad --contexts file exits 1 with the path', () => {
+  const res = runCli(['--file', 'fixtures/adres-events.json', '--contexts', 'does-not-exist.json']);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /does-not-exist\.json/);
+});
+
+test('--contexts with extensions leaves envelopeDropped empty, the default config lists nothing extra yet', () => {
+  const res = runCli(['--file', 'fixtures/adres-events.json', '--contexts', 'contexts/config-with-extensions.json', 'discover-test']);
+  assert.equal(res.status, 0, res.stderr);
+  assert.deepStrictEqual(JSON.parse(res.stdout).envelopeDropped, []);
+});
+
+test('--discover accepts several values and rejects unknown ones', () => {
+  assert.equal(runCli(['--file', 'fixtures/adres-events.json', '--discover', 'anchor', 'x-jsonld-context', 'discover-test']).status, 0);
+  const bad = runCli(['--file', 'fixtures/adres-events.json', '--discover', 'bogus']);
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /Usage/);
 });

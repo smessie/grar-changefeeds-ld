@@ -100,3 +100,25 @@ test('an unknown --simulate mode shows usage', () => {
 test('the usage lists --repair', () => {
   assert.match(run([]).stderr, /--repair/);
 });
+
+test('bad --contexts file exits 1', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'av-cli-'));
+  const config = join(dir, 'bad.json');
+  writeFileSync(config, '{}');
+  const res = run(['--file', input, '--contexts', config, '--db', join(dir, 'b.sqlite'), '--out', dir]);
+  assert.equal(res.status, 1);
+  assert.ok(res.stderr.includes(config), res.stderr);
+  assert.deepEqual(readdirSync(dir), ['bad.json']);
+});
+
+test('unknown --discover value shows usage', () => {
+  const res = run(['--file', input, '--discover', 'bogus']);
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /Usage/);
+});
+
+test('--contexts accepts the shipped extensions config', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'av-cli-'));
+  const res = run(['--file', input, '--contexts', 'contexts/config-with-extensions.json', '--db', join(dir, 'b.sqlite'), '--out', dir]);
+  assert.equal(res.status, 0, res.stderr);
+});

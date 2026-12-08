@@ -7,7 +7,8 @@ import { processEvents, historyStartReport } from './address-versions/process.js
 import { writeTurtle } from './address-versions/export.js';
 import { verifyEntry } from './address-versions/verify.js';
 import { eventsToRdf } from './event-rdf.js';
-import { createResolver } from './discover.js';
+import { createResolver, fetchSchema } from './discover.js';
+import { DEFAULT_CONFIG_PATH, readConfig, envelopeContextOf } from './config.js';
 import { SIMULATIONS, simulatedResolver } from './simulate.js';
 
 const USAGE = `Usage:
@@ -19,12 +20,16 @@ Options:
   --all                    export all members, not only those of this run
   --repair                 rebuild the state from the address history on an oudeWaarde mismatch
   --verify <objectId>...   compare the stored state with the register's address detail
+  --contexts <file>        payload and envelope contexts (default ${DEFAULT_CONFIG_PATH})
+  --discover <x-jsonld-context|anchor>...
+                           also look for payload contexts this way when the config has none (in the order given)
   --simulate <${SIMULATIONS.join('|')}>
                            find payload contexts as if GRAR had adopted that option
 Fetching (--pages, --address, --bootstrap, --repair, --verify) needs GRAR_API_KEY.`;
 
-const MULTI = new Set(['--file', '--pages', '--address', '--verify']);
-const SINGLE = new Set(['--db', '--out', '--simulate']);
+const MULTI = new Set(['--file', '--pages', '--address', '--verify', '--discover']);
+const SINGLE = new Set(['--db', '--out', '--simulate', '--contexts']);
+const DISCOVER = ['x-jsonld-context', 'anchor'];
 const FLAGS = new Set(['--bootstrap', '--all', '--repair']);
 
 function parseArgs(argv) {
@@ -32,6 +37,8 @@ function parseArgs(argv) {
     db: 'out/address-versions.sqlite',
     out: 'out',
     simulate: null,
+    contexts: DEFAULT_CONFIG_PATH,
+    discover: [],
     bootstrap: false,
     all: false,
     repair: false,
@@ -55,6 +62,7 @@ function parseArgs(argv) {
     } else return null;
   }
   if (opts.simulate !== null && !SIMULATIONS.includes(opts.simulate)) return null;
+  if (!opts.discover.every((m) => DISCOVER.includes(m))) return null;
   return opts.file.length + opts.pages.length + opts.address.length ? opts : null;
 }
 
@@ -63,6 +71,19 @@ if (!opts) {
   console.error(USAGE);
   process.exit(1);
 }
+
+let config;
+let envelopeContext;
+try {
+  config = readConfig(opts.contexts);
+  envelopeContext = await envelopeContextOf(config);
+} catch (e) {
+  console.error(e.message);
+  process.exit(1);
+}
+// Schemas are fetched only when asked for with --discover x-jsonld-context.
+const loadSchema = opts.discover.includes('x-jsonld-context') ? fetchSchema : undefined;
+const resolverFor = (extra) => createResolver({ config, discover: opts.discover, loadSchema, ...extra });
 
 mkdirSync(dirname(opts.db), { recursive: true });
 mkdirSync(opts.out, { recursive: true });
@@ -81,14 +102,13 @@ const fail = (label, e) => {
 };
 
 // With --simulate, every input uses the simulated resolver. Without, every input uses the configured
-// contexts; discovery is added by --discover (Task 2).
+// contexts, plus the routes named by --discover.
 const simulated = opts.simulate ? simulatedResolver(opts.simulate) : null;
-const fileResolver = simulated ?? createResolver();
-const liveResolver = simulated ?? createResolver();
-const pageResolver = (page) =>
-  simulated ?? createResolver({ linkHeader: page.link, base: page.url });
+const fileResolver = simulated ?? resolverFor();
+const liveResolver = simulated ?? resolverFor();
+const pageResolver = (page) => simulated ?? resolverFor({ linkHeader: page.link, base: page.url });
 
-const historyRdf = async (id) => eventsToRdf(await fetchHistory(id), { resolve: liveResolver });
+const historyRdf = async (id) => eventsToRdf(await fetchHistory(id), { resolve: liveResolver, envelopeContext });
 
 try {
   // Convert the events of all inputs to RDF first, then apply them in one ordered pass.
@@ -96,7 +116,7 @@ try {
   const discovery = {};
   const collect = async (list, resolve) => {
     if (!Array.isArray(list)) throw new Error('expected a JSON array of events');
-    const rdf = await eventsToRdf(list, { resolve });
+    const rdf = await eventsToRdf(list, { resolve, envelopeContext });
     for (const e of rdf) discovery[e.via ?? 'none'] = (discovery[e.via ?? 'none'] ?? 0) + 1;
     events.push(...rdf);
     return rdf;

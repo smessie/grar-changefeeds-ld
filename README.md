@@ -70,22 +70,55 @@ The trade-offs:
 
 ## Finding the payload context
 
-A consumer should be able to find the payload context from `dataschema` alone, without knowing it in advance.
-GRAR supports neither of the following options yet. Both are implemented in [`src/discover.js`](src/discover.js)
-and tried in this order.
+GRAR chose neither of the discovery options below, so the payload context comes from a configuration file. The two
+options stay in [`src/discover.js`](src/discover.js) as opt-in references.
 
-**Option 1 is the chosen one**. Option 2 stays in the code as the documented alternative.
+### Configuration file
 
-1. **`x-jsonld-context` in the JSON Schema.** GRAR adds a root-level `x-jsonld-context` keyword (inline context or URL)
-   to the schema that `dataschema` points to. This follows the existing convention of
+`--contexts <file>` names a JSON file; the default is [`contexts/config.json`](contexts/config.json):
+
+```json
+{
+  "envelope": [],
+  "payload": {
+    "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json": "./adres-payload.jsonld"
+  }
+}
+```
+
+A context value is one of:
+- a path (a string without a scheme), resolved relative to the config file;
+- an `https://` URL, fetched once per run with no redirects and no credentials;
+- an object, which is an inline context, with or without a `@context` key;
+- an array of the above.
+
+`payload` maps a `dataschema` to a context value. `envelope` lists extra envelope contexts, empty by default. They are
+applied as `"@context": [envelope.jsonld, ...extra]`. The CloudEvents terms are `@protected`, so an extra context can only
+add terms; redefining one makes the conversion fail. [`contexts/config-with-extensions.json`](contexts/config-with-extensions.json)
+enables [`contexts/basisregisters-extensions.jsonld`](contexts/basisregisters-extensions.jsonld), which holds
+`basisregisterseventtype` and `basisregisterscausationid`.
+A bad config file stops the run with exit code 1 before anything is processed.
+
+### Resolution order
+
+Per `dataschema`:
+1. The configured payload context (`discovery` counts it as `config`).
+2. Each route named by `--discover <x-jsonld-context|anchor>...`, in the order given. The flag can be repeated.
+3. Otherwise no context.
+
+Without `--discover`, nothing is fetched from the schema or the feed's `Link` header.
+
+### Discovery options (opt-in)
+
+1. **`x-jsonld-context` in the JSON Schema.** The schema that `dataschema` points to carries a root-level
+   `x-jsonld-context` keyword (inline context or URL), following
    [draft-polli-restapi-ld-keywords](https://datatracker.ietf.org/doc/draft-polli-restapi-ld-keywords/), also used by the
    [OpenAPI extension registry](https://spec.openapis.org/registry/extension/x-jsonld-context) and OGC Building Blocks.
-2. **An anchored `Link` header on the feed.** Next to the envelope-context header, GRAR sends
-   `Link: <payload context>; rel="<relation>"; anchor="<dataschema>"` ([RFC 8288 §3.2](https://www.rfc-editor.org/rfc/rfc8288#section-3.2)).
-   No registered link relation exists for this, so `PAYLOAD_CONTEXT_REL` is a placeholder until a relation IRI is chosen.
-3. **Fallback:** the local table `PAYLOAD_CONTEXTS` in [`src/rdf.js`](src/rdf.js).
+2. **An anchored `Link` header on the feed.** `Link: <payload context>; rel="<relation>"; anchor="<dataschema>"`
+   ([RFC 8288 §3.2](https://www.rfc-editor.org/rfc/rfc8288#section-3.2)). No registered link relation exists for this,
+   so `PAYLOAD_CONTEXT_REL` is a placeholder.
 
-Schemas are fetched only over https from the basisregisters docs hosts, and context URLs only from
+Schemas discovered this way are fetched only over https from the basisregisters docs hosts, and context URLs only from
 `implementatie.data(.test).vlaanderen.be`. An anchored link is used only when its `anchor` equals the event's `dataschema`.
 
 ## What a context cannot express
@@ -126,8 +159,15 @@ staging API, passed only through the environment and sent as the `x-api-key` hea
 GRAR_API_KEY=<your key> node src/cli.js adressen 1 59190
 ```
 
-Demonstrate either discovery option offline (option 1, `x-jsonld-context`, is the chosen one), as if GRAR had adopted it. This uses a real copy of GRAR's
-address schema in `fixtures/discovery/` and disables the local table:
+Options for both commands: `--contexts <file>` (see "Configuration file") and
+`--discover <x-jsonld-context|anchor>...`, which adds discovery routes after the configured contexts:
+
+```bash
+node src/cli.js --file fixtures/adres-events.json --contexts contexts/config-with-extensions.json
+```
+
+Demonstrate either discovery option offline, as if GRAR had adopted it. This uses a real copy of GRAR's
+address schema in `fixtures/discovery/` and ignores the configured payload contexts (the extra envelope contexts still apply):
 
 ```bash
 node src/cli.js --file fixtures/adres-events.json --simulate x-jsonld-context
@@ -137,11 +177,11 @@ node src/cli.js --file fixtures/adres-events.json --simulate x-jsonld-context
 node src/cli.js --file fixtures/adres-events.json --simulate anchor
 ```
 
-Both produce the same Turtle as the local table. `--simulate` also works with `adressen <pagina…>`.
+Both produce the same Turtle as the configured context. `--simulate` also works with `adressen <pagina…>`.
 
 The summary lists:
 - event counts per type
-- how each payload context was found (`discovery`: `x-jsonld-context`, `link-anchor`, `local` or `none`)
+- how each payload context was found (`discovery`: `config`, `x-jsonld-context`, `link-anchor` or `none`)
 - events whose `dataschema` has no payload context (`noContext`)
 - payload keys or `@type` values without a term (`dropped`)
 - unknown envelope attributes (`envelopeDropped`)
@@ -212,8 +252,11 @@ Options:
 - `--bootstrap`: when an event concerns an address without stored state, fetch its history first (needs `GRAR_API_KEY`).
 - `--repair`: when an update's `oudeWaarde` differs from the stored state, fetch the history of that address and rebuild
   the state from it (needs `GRAR_API_KEY`). See below.
+- `--contexts <file>`: the payload and envelope contexts, default `contexts/config.json`. A bad file exits with code 1.
+- `--discover <x-jsonld-context|anchor>...`: also look for payload contexts these ways, after the configured ones.
+  Without it, no schema is fetched.
 - `--simulate <x-jsonld-context|anchor>`: find the payload contexts as if GRAR had adopted that option,
-  with the local table disabled. See below.
+  ignoring the configured payload contexts. See below.
 - `--all`: write all stored members to `address-versions-all.ttl`, instead of only this run's members to `address-versions-<run>.ttl`.
 - `--verify <objectId>...`: after processing, compare the stored state with the register's address detail
   (needs `GRAR_API_KEY`). Per address the summary holds the list of differences (empty when equal),
@@ -267,8 +310,7 @@ GRAR_API_KEY=<your key> npm run address-versions -- --pages 59190 --repair
 ### `--simulate`
 
 GRAR does not publish `x-jsonld-context` yet. `--simulate` shows how feed B finds the payload context if it did,
-as `src/cli.js --simulate` does for feed A. Without it, a local file uses the local table and live input
-(`--pages`, `--address`) tries the schema's `x-jsonld-context` first. With it, the local table is off:
+as `src/cli.js --simulate` does for feed A. Without it, the configured contexts are used. With it, they are ignored:
 
 ```bash
 npm run -s address-versions -- --file fixtures/adres-edge.json --simulate x-jsonld-context --db /tmp/sim.sqlite --out /tmp/sim

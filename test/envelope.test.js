@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
 import { fileURLToPath } from 'node:url';
-import { envelopeToQuads, loadJson } from '../src/rdf.js';
+import { envelopeToQuads, envelopeDropped, loadJson } from '../src/rdf.js';
 
 const CE = 'https://w3id.org/cloudevents#';
 const CF = 'https://implementatie.data.vlaanderen.be/ns/basisregisters/changefeeds#';
@@ -41,4 +41,23 @@ test('envelope predicates are ce:* plus exactly the two cf: extension attributes
 test('inline @context cannot redefine protected envelope terms', async () => {
   const evil = { ...create, '@context': { data: 'http://evil/data' } };
   await assert.rejects(envelopeToQuads(evil, ctx), /protected/i);
+});
+
+const extensions = loadJson(fileURLToPath(new URL('../contexts/basisregisters-extensions.jsonld', import.meta.url)));
+const withoutExtensions = () => {
+  const { basisregisterseventtype, basisregisterscausationid, ...rest } = ctx['@context'];
+  return rest;
+};
+
+test('extra envelope context adds terms', async () => {
+  const combined = { '@context': [withoutExtensions(), extensions['@context']] };
+  const q = await envelopeToQuads(create, combined);
+  assert.strictEqual(q.filter((x) => x.predicate.value === CF + 'basisregisterseventtype')[0].object.value, 'AddressWasProposedV2');
+  assert.deepStrictEqual(envelopeDropped(create, combined), []);
+  assert.deepStrictEqual(envelopeDropped(create, { '@context': withoutExtensions() }).sort(), ['basisregisterscausationid', 'basisregisterseventtype']);
+});
+
+test('extra envelope context cannot redefine a protected term', async () => {
+  const combined = { '@context': [ctx['@context'], { type: 'https://example.test/type' }] };
+  await assert.rejects(envelopeToQuads(create, combined), /protected/i);
 });
