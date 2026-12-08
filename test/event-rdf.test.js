@@ -14,9 +14,9 @@ const resolve = createResolver();
 const has = (quads, p, o) => quads.some((q) => q.predicate.value === p && (o === undefined || q.object.value === o));
 const labels = (quads) => new Set(quads.flatMap((q) => [q.subject, q.object]).filter((t) => t.termType === 'BlankNode').map((t) => t.value));
 
-test('create event: envelope and payload quads, via local', async () => {
+test('create event: envelope and payload quads, via config', async () => {
   const r = await eventToRdf(create, { resolve });
-  assert.equal(r.via, 'local');
+  assert.equal(r.via, 'config');
   assert.equal(r.error, null);
   assert.equal(r.sourceId, '5920028');
   assert.ok(has(r.quads, CE + 'id', '5920028'));

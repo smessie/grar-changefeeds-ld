@@ -136,7 +136,7 @@ test('invalid ids', async () => {
 });
 
 test('edge-2 without a payload context gives no-payload-context', async () => {
-  const [edge2] = await eventsToRdf([edgeJson[1]], { resolve: createResolver({ fallback: {} }) });
+  const [edge2] = await eventsToRdf([edgeJson[1]], { resolve: createResolver({ config: { baseDir: '.', envelope: [], payload: {} } }) });
   assert.strictEqual(edge2.via, null);
   const { store, runId, result } = await run([edge2]);
   const reports = store.reports(runId);

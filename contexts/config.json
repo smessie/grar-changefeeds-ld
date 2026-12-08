@@ -1,0 +1,6 @@
+{
+  "envelope": [],
+  "payload": {
+    "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json": "./adres-payload.jsonld"
+  }
+}

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import jsonld from 'jsonld';
 import { Parser } from 'n3';
+import { readConfig, loadContextValue } from './config.js';
 
 export function loadJson(path) {
   return JSON.parse(readFileSync(path, 'utf8'));
@@ -30,13 +30,19 @@ export async function envelopeToQuads(event, envelopeCtx, opts = {}) {
   return new Parser({ format: 'N-Quads', blankNodePrefix: opts.blankNodePrefix ?? '' }).parse(nquads);
 }
 
-// dataschema IRI -> payload context file (resolved relative to this module).
-export const PAYLOAD_CONTEXTS = {
-  'https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json':
-    fileURLToPath(new URL('../contexts/adres-payload.jsonld', import.meta.url)),
-};
-
+// Default payload contexts, from the shipped config, loaded once per dataschema.
+let defaultConfig;
 const ctxCache = new Map();
+async function defaultContext(dataschema) {
+  defaultConfig ??= readConfig();
+  if (!Object.hasOwn(defaultConfig.payload, dataschema)) return {};
+  if (!ctxCache.has(dataschema)) {
+    const value = defaultConfig.payload[dataschema];
+    ctxCache.set(dataschema, loadContextValue(value, { baseDir: defaultConfig.baseDir })
+      .then((context) => ({ context, source: typeof value === 'string' ? value : 'inline' })));
+  }
+  return ctxCache.get(dataschema);
+}
 
 // A key is known when it is a context term or a compact IRI whose prefix is a context term.
 const knownKey = (k, terms) => terms.has(k) || (k.includes(':') && terms.has(k.split(':')[0]));
@@ -120,7 +126,7 @@ function assertNoNestedContext(value, path = 'data') {
 }
 
 // Applies a payload context to event.data. Returns { quads, context, dropped }.
-// Without opts.resolved the context is chosen by event.dataschema from PAYLOAD_CONTEXTS.
+// Without opts.resolved the context is chosen by event.dataschema from the shipped config (contexts/config.json).
 // opts.resolved ({ context, source } from discover.js) supplies the context instead;
 // context is null (no quads) when no context was found.
 export async function payloadToQuads(event, opts = {}) {
@@ -128,10 +134,8 @@ export async function payloadToQuads(event, opts = {}) {
   let source;
   if (opts.resolved !== undefined) {
     ({ context: ctx, source } = opts.resolved ?? {});
-  } else if (Object.hasOwn(PAYLOAD_CONTEXTS, event.dataschema)) {
-    source = PAYLOAD_CONTEXTS[event.dataschema];
-    if (!ctxCache.has(source)) ctxCache.set(source, loadJson(source));
-    ctx = ctxCache.get(source);
+  } else {
+    ({ context: ctx, source } = await defaultContext(event.dataschema));
   }
   if (!ctx) return { quads: [], context: null, dropped: [] };
   assertNoNestedContext(event.data);

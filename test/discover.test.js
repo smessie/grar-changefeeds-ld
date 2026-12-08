@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert';
+import { fileURLToPath } from 'node:url';
 import { loadJson, payloadToQuads } from '../src/rdf.js';
 import {
   PAYLOAD_CONTEXT_REL, parseLinkHeader, anchoredContexts, schemaContext, createResolver,
@@ -19,6 +20,7 @@ const loadContext = async (url) => {
   if (url === CTX_URL) return payloadDoc;
   throw new Error(`unexpected context fetch ${url}`);
 };
+const noConfig = { baseDir: '.', envelope: [], payload: {} };
 const noSchema = async () => { throw new Error('no schema server'); };
 const envelopeLink = '<https://example.org/envelope.jsonld>; rel="http://www.w3.org/ns/json-ld#context"';
 const anchorLink = `<${CTX_URL}>; rel="${PAYLOAD_CONTEXT_REL}"; anchor="${SCHEMA}"`;
@@ -49,23 +51,23 @@ test('schemaContext reads the root x-jsonld-context and ignores nested ones', ()
   assert.strictEqual(schemaContext(nested), null);
 });
 
-test('option A: inline x-jsonld-context in the schema gives the same RDF as the local table', async () => {
-  const resolve = createResolver({ loadSchema: async () => annotated(payloadDoc['@context']), loadContext });
+test('option A: inline x-jsonld-context in the schema gives the same RDF as the configured context', async () => {
+  const resolve = createResolver({ config: noConfig, discover: ['x-jsonld-context'], loadSchema: async () => annotated(payloadDoc['@context']), loadContext });
   const res = await resolve(SCHEMA);
   assert.strictEqual(res.via, 'x-jsonld-context');
   assert.deepStrictEqual(await nq(res), reference);
 });
 
 test('option A: x-jsonld-context as a URL is loaded through loadContext', async () => {
-  const resolve = createResolver({ loadSchema: async () => annotated(CTX_URL), loadContext });
+  const resolve = createResolver({ config: noConfig, discover: ['x-jsonld-context'], loadSchema: async () => annotated(CTX_URL), loadContext });
   const res = await resolve(SCHEMA);
   assert.strictEqual(res.via, 'x-jsonld-context');
   assert.strictEqual(res.source, CTX_URL);
   assert.deepStrictEqual(await nq(res), reference);
 });
 
-test('option B: an anchored Link header on the feed gives the same RDF as the local table', async () => {
-  const resolve = createResolver({ linkHeader: `${envelopeLink}, ${anchorLink}`, base: FEED, loadSchema: noSchema, loadContext });
+test('option B: an anchored Link header on the feed gives the same RDF as the configured context', async () => {
+  const resolve = createResolver({ config: noConfig, discover: ['anchor'], linkHeader: `${envelopeLink}, ${anchorLink}`, base: FEED, loadSchema: noSchema, loadContext });
   const res = await resolve(SCHEMA);
   assert.strictEqual(res.via, 'link-anchor');
   assert.strictEqual(res.source, CTX_URL);
@@ -74,6 +76,7 @@ test('option B: an anchored Link header on the feed gives the same RDF as the lo
 
 test('the schema annotation wins over the anchored header', async () => {
   const resolve = createResolver({
+    config: noConfig, discover: ['x-jsonld-context', 'anchor'],
     linkHeader: anchorLink, base: FEED, loadSchema: async () => annotated(payloadDoc['@context']), loadContext,
   });
   assert.strictEqual((await resolve(SCHEMA)).via, 'x-jsonld-context');
@@ -81,30 +84,51 @@ test('the schema annotation wins over the anchored header', async () => {
 
 test('an anchor for another schema does not apply', async () => {
   const other = `<${CTX_URL}>; rel="${PAYLOAD_CONTEXT_REL}"; anchor="${SCHEMA.replace('adres.json', 'andere.json')}"`;
-  const resolve = createResolver({ linkHeader: other, base: FEED, loadSchema: noSchema, loadContext, fallback: {} });
+  const resolve = createResolver({ config: noConfig, discover: ['anchor'], linkHeader: other, base: FEED, loadSchema: noSchema, loadContext });
   const res = await resolve(SCHEMA);
   assert.strictEqual(res.context, null);
   assert.strictEqual(res.via, null);
 });
 
-test('without either option the local table is the fallback, and problems are reported', async () => {
-  const resolve = createResolver({ loadSchema: noSchema, loadContext });
+test('a failing discovery route is reported and the configured context is not touched', async () => {
+  const resolve = createResolver({ config: noConfig, discover: ['x-jsonld-context'], loadSchema: noSchema, loadContext });
   const res = await resolve(SCHEMA);
-  assert.strictEqual(res.via, 'local');
+  assert.strictEqual(res.via, null);
   assert.match(res.warnings.join(' '), /no schema server/);
+});
+
+test('the shipped config resolves the adres schema as config', async () => {
+  const res = await createResolver()(SCHEMA);
+  assert.strictEqual(res.via, 'config');
+  assert.strictEqual(res.source, './adres-payload.jsonld');
   assert.deepStrictEqual(await nq(res), reference);
 });
 
+test('without discover no schema is fetched', async () => {
+  const loadSchema = async () => { throw new Error('must not be called'); };
+  const res = await createResolver({ config: noConfig, loadSchema, linkHeader: anchorLink, base: FEED })(SCHEMA);
+  assert.strictEqual(res.via, null);
+  assert.deepStrictEqual(res.warnings, []);
+});
+
+test('config wins over discovery', async () => {
+  const config = { baseDir: fileURLToPath(new URL('../contexts', import.meta.url)), envelope: [], payload: { [SCHEMA]: './adres-payload.jsonld' } };
+  const resolve = createResolver({ config, discover: ['x-jsonld-context'], loadSchema: async () => annotated(CTX_URL), loadContext });
+  assert.strictEqual((await resolve(SCHEMA)).via, 'config');
+});
+
 test('a context URL that fails to load falls through to the next route', async () => {
-  const resolve = createResolver({ loadSchema: async () => annotated('https://evil.example/ctx.jsonld'), loadContext });
+  const resolve = createResolver({
+    config: noConfig, discover: ['x-jsonld-context'], loadSchema: async () => annotated('https://evil.example/ctx.jsonld'), loadContext,
+  });
   const res = await resolve(SCHEMA);
-  assert.strictEqual(res.via, 'local');
+  assert.strictEqual(res.via, null);
   assert.match(res.warnings.join(' '), /evil\.example/);
 });
 
 test('resolution is cached per dataschema', async () => {
   let calls = 0;
-  const resolve = createResolver({ loadSchema: async () => { calls += 1; return annotated(CTX_URL); }, loadContext });
+  const resolve = createResolver({ config: noConfig, discover: ['x-jsonld-context'], loadSchema: async () => { calls += 1; return annotated(CTX_URL); }, loadContext });
   await resolve(SCHEMA);
   await resolve(SCHEMA);
   assert.strictEqual(calls, 1);

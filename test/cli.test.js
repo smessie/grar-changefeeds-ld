@@ -114,8 +114,8 @@ test('inline @context cannot redefine protected envelope terms', async () => {
   assert.deepStrictEqual(r.counts, {});
 });
 
-test('by default the local table is the only discovery route', () => {
-  assert.deepStrictEqual(result.discovery, { local: 3 });
+test('by default the configured contexts are the only discovery route', () => {
+  assert.deepStrictEqual(result.discovery, { config: 3 });
   assert.deepStrictEqual(result.warnings, []);
 });
 

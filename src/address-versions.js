@@ -7,7 +7,7 @@ import { processEvents, historyStartReport } from './address-versions/process.js
 import { writeTurtle } from './address-versions/export.js';
 import { verifyEntry } from './address-versions/verify.js';
 import { eventsToRdf } from './event-rdf.js';
-import { createResolver, fetchSchema } from './discover.js';
+import { createResolver } from './discover.js';
 import { SIMULATIONS, simulatedResolver } from './simulate.js';
 
 const USAGE = `Usage:
@@ -80,13 +80,13 @@ const fail = (label, e) => {
   process.exitCode = 1;
 };
 
-// With --simulate, every input uses the simulated resolver. Without, a local file uses the local
-// table only; live input tries the schema's x-jsonld-context first, as feed A does.
+// With --simulate, every input uses the simulated resolver. Without, every input uses the configured
+// contexts; discovery is added by --discover (Task 2).
 const simulated = opts.simulate ? simulatedResolver(opts.simulate) : null;
 const fileResolver = simulated ?? createResolver();
-const liveResolver = simulated ?? createResolver({ loadSchema: fetchSchema });
+const liveResolver = simulated ?? createResolver();
 const pageResolver = (page) =>
-  simulated ?? createResolver({ linkHeader: page.link, base: page.url, loadSchema: fetchSchema });
+  simulated ?? createResolver({ linkHeader: page.link, base: page.url });
 
 const historyRdf = async (id) => eventsToRdf(await fetchHistory(id), { resolve: liveResolver });
 

@@ -4,9 +4,9 @@
 //      (draft-polli-restapi-ld-keywords, also used by OGC Building Blocks and OpenAPI).
 //   B. A Link header on the feed response with an "anchor" naming the schema (RFC 8288 §3.2)
 //      and an extension relation type for "payload context of data following this schema".
-// If neither yields a context, the local PAYLOAD_CONTEXTS table is the fallback.
+// Discovery is opt-in; the configured payload contexts (src/config.js) come first.
 // A is the chosen option (sync of 3 Dec 2026); B is kept as the documented alternative.
-import { loadJson, PAYLOAD_CONTEXTS } from './rdf.js';
+import { readConfig, loadContextValue, materialize } from './config.js';
 
 // Placeholder: no registered link relation means this (IANA checked Dec 2026); the IRI is to be decided.
 export const PAYLOAD_CONTEXT_REL = 'https://example.org/TBD#payloadContext';
@@ -64,45 +64,52 @@ async function fetchTrustedJson(url, hosts) {
 export const fetchSchema = (url) => fetchTrustedJson(url, SCHEMA_HOSTS);
 export const fetchContext = (url) => fetchTrustedJson(url, CONTEXT_HOSTS);
 
-// Turns an x-jsonld-context value into a document with "@context"; URL strings go through loadContext.
-async function materialize(value, loadContext) {
-  const one = async (v) => (typeof v === 'string' ? (await loadContext(v))['@context'] : v);
-  if (Array.isArray(value)) return { '@context': await Promise.all(value.map(one)) };
-  if (value && typeof value === 'object' && Object.hasOwn(value, '@context')) return value;
-  return { '@context': await one(value) };
-}
-
-const localCache = new Map();
-
 // Returns resolve(dataschema) -> { context: doc|null, via, source, warnings }, cached per dataschema.
-// via is 'x-jsonld-context', 'link-anchor', 'local' or null. Failures fall through to the next route.
-export function createResolver({ linkHeader, base, loadSchema, loadContext = fetchContext, fallback = PAYLOAD_CONTEXTS } = {}) {
+// Order: the configured payload context (via 'config'), then each route of `discover` in order
+// ('x-jsonld-context' needs loadSchema, 'anchor' needs linkHeader; via 'x-jsonld-context' or 'link-anchor'),
+// then none (via null). Failures add a warning and fall through to the next route.
+export function createResolver({
+  config = readConfig(), discover = [], linkHeader, base, loadSchema, loadContext = fetchContext, fetchUrl,
+} = {}) {
   const anchors = anchoredContexts(linkHeader, base);
   const cache = new Map();
-  const resolveOnce = async (dataschema) => {
-    const warnings = [];
-    const key = absolute(dataschema, undefined);
-    if (loadSchema && key) {
+  const viaLoadContext = (value) => materialize(value, loadContext);
+  const routes = {
+    async 'x-jsonld-context'(key, warnings) {
+      if (!loadSchema || !key) return null;
       try {
         const value = schemaContext(await loadSchema(key));
-        if (value !== null) {
-          try {
-            const source = typeof value === 'string' ? value : 'inline';
-            return { context: await materialize(value, loadContext), via: 'x-jsonld-context', source, warnings };
-          } catch (e) { warnings.push(`x-jsonld-context of ${key}: ${e.message}`); }
-        }
+        if (value === null) return null;
+        try {
+          const source = typeof value === 'string' ? value : 'inline';
+          return { context: await viaLoadContext(value), via: 'x-jsonld-context', source, warnings };
+        } catch (e) { warnings.push(`x-jsonld-context of ${key}: ${e.message}`); }
       } catch (e) { warnings.push(`schema ${key}: ${e.message}`); }
-    }
-    if (key && anchors.has(key)) {
+      return null;
+    },
+    async anchor(key, warnings) {
+      if (!key || !anchors.has(key)) return null;
       const url = anchors.get(key);
       try {
-        return { context: await materialize(url, loadContext), via: 'link-anchor', source: url, warnings };
+        return { context: await viaLoadContext(url), via: 'link-anchor', source: url, warnings };
       } catch (e) { warnings.push(`anchored context ${url}: ${e.message}`); }
+      return null;
+    },
+  };
+  const resolveOnce = async (dataschema) => {
+    const warnings = [];
+    if (Object.hasOwn(config.payload, dataschema)) {
+      const value = config.payload[dataschema];
+      try {
+        const context = await loadContextValue(value, { baseDir: config.baseDir, fetchUrl });
+        return { context, via: 'config', source: typeof value === 'string' ? value : 'inline', warnings };
+      } catch (e) { warnings.push(`config context for ${dataschema}: ${e.message}`); }
     }
-    if (Object.hasOwn(fallback, dataschema)) {
-      const path = fallback[dataschema];
-      if (!localCache.has(path)) localCache.set(path, loadJson(path));
-      return { context: localCache.get(path), via: 'local', source: path, warnings };
+    const key = absolute(dataschema, undefined);
+    for (const mode of discover) {
+      if (!Object.hasOwn(routes, mode)) throw new Error(`unknown discovery route "${mode}"`);
+      const found = await routes[mode](key, warnings);
+      if (found) return found;
     }
     return { context: null, via: null, source: null, warnings };
   };

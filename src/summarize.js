@@ -32,7 +32,7 @@ function toTurtle(quads) {
 // Converts events to Turtle and reports what the contexts did and did not cover.
 // A failing event is recorded in `errors` and does not stop the rest.
 // opts.resolve (from discover.js createResolver) finds each payload context; by default only the
-// local table is used. `discovery` counts events per route (x-jsonld-context, link-anchor, local, none).
+// configured contexts are used. `discovery` counts events per route (x-jsonld-context, link-anchor, config, none).
 export async function summarize(events, opts = {}) {
   const resolve = opts.resolve ?? createResolver();
   const discovery = {};

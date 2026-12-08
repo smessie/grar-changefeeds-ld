@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { loadJson } from './rdf.js';
 import { fetchPageWithHeaders } from './fetch-page.js';
 import { summarize } from './summarize.js';
-import { createResolver, fetchSchema } from './discover.js';
+import { createResolver } from './discover.js';
 import { SIMULATIONS, simulatedResolver } from './simulate.js';
 
 const USAGE = `Usage:
@@ -39,10 +39,10 @@ if (first === '--file' && rest[0]) {
   for (const pagina of rest) {
     try {
       const page = await fetchPageWithHeaders('adressen', pagina);
-      // Live: try the schema's x-jsonld-context, then an anchored Link header, then the local table.
+      // Live: the configured contexts; discovery (x-jsonld-context, anchored Link header) is opt-in.
       const resolve = simulate
         ? simulatedResolver(simulate)
-        : createResolver({ linkHeader: page.link, base: page.url, loadSchema: fetchSchema });
+        : createResolver({ linkHeader: page.link, base: page.url });
       const summary = await convert(page.events, `adressen-${pagina}`, resolve);
       console.log(JSON.stringify({ pagina, ...summary }, null, 2));
     } catch (e) {
