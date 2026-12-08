@@ -4,7 +4,7 @@ import { DataFactory } from 'n3';
 import { eventToRdf } from '../src/event-rdf.js';
 import { loadJson } from '../src/rdf.js';
 import { MAPPING } from '../src/address-versions/mapping.js';
-import { readEvent, readCeId, valueKey } from '../src/address-versions/event-fields.js';
+import { readEvent, readEnvelope, readCeId, valueKey } from '../src/address-versions/event-fields.js';
 
 const { namedNode, blankNode, literal, quad } = DataFactory;
 const CF = 'https://implementatie.data.vlaanderen.be/ns/basisregisters/changefeeds#';
@@ -95,4 +95,67 @@ test('MAPPING has nine rows keyed by class IRI', () => {
   assert.equal(MAPPING[CF + 'positie.geometrie'].expect, 'point');
   assert.equal(MAPPING[CF + 'huisnummer'].expect, 'string');
   assert.equal(MAPPING[CF + 'officieelToegekend'].expect, 'boolean');
+});
+
+const ST = 'https://data.vlaanderen.be/id/concept/adresstatus/';
+const adresContext = { context: loadJson(new URL('../contexts/adres-payload.jsonld', import.meta.url)), source: 'adres-payload.jsonld' };
+const correction = (data, over = {}) => ({
+  specversion: '1.0',
+  id: '900',
+  time: '2026-08-02T09:00:00.1+02:00',
+  type: 'basisregisters.address.correction.update.v1',
+  source: 'https://example.org/feed',
+  datacontenttype: 'application/json',
+  dataschema: 'https://example.org/schemas/adres-correctie.json',
+  subject: 'https://data.vlaanderen.be/id/adres/4711',
+  data,
+  ...over,
+});
+const correctionData = {
+  objectId: '4711',
+  naamruimte: 'https://data.vlaanderen.be/id/adres',
+  versieId: '2026-08-02T09:00:00+02:00',
+  nisCodes: ['11001'],
+  invloedOpHuidigeToestand: true,
+  correctieCategorie: 'inhoudCorrectie',
+  corrigeert: { id: '77', time: '2026-07-29T16:28:05+02:00' },
+  attributen: [{ naam: 'status', oudeWaarde: ST + 'voorgesteld', foutieveWaarde: ST + 'gehistoreerd', nieuweWaarde: ST + 'inGebruik' }],
+};
+const rdfOf = (event) => eventToRdf(event, { resolve: async () => adresContext });
+
+test('readEvent reads correction fields', async () => {
+  const r = readEvent(await rdfOf(correction(correctionData)));
+  assert.equal(r.ok, true);
+  assert.equal(r.fields.invloed, true);
+  assert.equal(r.fields.categorie, 'inhoudCorrectie');
+  assert.equal(r.fields.corrigeertVersieId, '2026-07-29T16:28:05+02:00');
+  const a = r.fields.attributes[0];
+  assert.equal(a.foute[0].value, ST + 'gehistoreerd');
+  assert.equal(a.nieuwe[0].value, ST + 'inGebruik');
+});
+
+test('invloed is false for false and null when absent; plain events have no correction fields', async () => {
+  const no = readEvent(await rdfOf(correction({ ...correctionData, invloedOpHuidigeToestand: false })));
+  assert.equal(no.fields.invloed, false);
+  const { invloedOpHuidigeToestand, corrigeert, correctieCategorie, ...plain } = correctionData;
+  const r = readEvent(await rdfOf(correction(plain)));
+  assert.equal(r.fields.invloed, null);
+  assert.equal(r.fields.categorie, null);
+  assert.equal(r.fields.corrigeertVersieId, null);
+  assert.deepEqual(r.fields.attributes[0].foute.length, 1);
+  const upd = readEvent(await eventToRdf(byId('5920031')));
+  assert.deepEqual(upd.fields.attributes.map((x) => x.foute), [[], [], []]);
+});
+
+test('missing versieId is null, not an error', async () => {
+  const { versieId, ...rest } = correctionData;
+  const r = readEvent(await rdfOf(correction(rest)));
+  assert.equal(r.ok, true);
+  assert.equal(r.fields.versieId, null);
+});
+
+test('readEnvelope reads type and dataschema', async () => {
+  const e = correction(correctionData);
+  assert.deepEqual(readEnvelope(await rdfOf(e)), { ceId: '900', type: e.type, dataschema: e.dataschema });
+  assert.deepEqual(readEnvelope({ quads: [] }), { ceId: null, type: null, dataschema: null });
 });

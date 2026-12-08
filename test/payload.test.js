@@ -231,3 +231,57 @@ test('a non-IRI string on a string attribute is not reported', async () => {
   ev.data.attributen = [{ naam: 'huisnummer', oudeWaarde: null, nieuweWaarde: '7' }];
   assert.deepStrictEqual((await payloadToQuads(ev)).dropped, []);
 });
+
+const ST = 'https://data.vlaanderen.be/id/concept/adresstatus/';
+const adresContext = { context: loadJson(new URL('../contexts/adres-payload.jsonld', import.meta.url)), source: 'adres-payload.jsonld' };
+const correctionEvent = (data) => ({ id: 'c-1', type: 'basisregisters.address.correction.update.v1', data });
+
+test('correction fields become RDF', async () => {
+  const res = await payloadToQuads(
+    correctionEvent({
+      objectId: '4711',
+      naamruimte: 'https://data.vlaanderen.be/id/adres',
+      versieId: '2026-08-02T09:00:00+02:00',
+      nisCodes: ['11001'],
+      invloedOpHuidigeToestand: true,
+      reden: 'Status was set wrongly',
+      correctieCategorie: 'inhoudCorrectie',
+      corrigeert: { id: '77', time: '2026-07-29T16:28:05+02:00' },
+      attributen: [
+        { naam: 'status', oudeWaarde: ST + 'voorgesteld', foutieveWaarde: ST + 'gehistoreerd', nieuweWaarde: ST + 'inGebruik' },
+      ],
+    }),
+    { resolved: adresContext },
+  );
+  assert.deepStrictEqual(res.dropped, []);
+  const foutieve = withP(attr(res, 'status'), CF + 'foutieveWaarde')[0].object;
+  assert.strictEqual(foutieve.termType, 'NamedNode');
+  assert.strictEqual(foutieve.value, ST + 'gehistoreerd');
+  const invloed = withP(res.quads, CF + 'invloedOpHuidigeToestand')[0].object;
+  assert.strictEqual(invloed.value, 'true');
+  assert.strictEqual(invloed.datatype.value, XSD + 'boolean');
+  assert.strictEqual(withP(res.quads, CF + 'reden')[0].object.value, 'Status was set wrongly');
+  assert.strictEqual(withP(res.quads, CF + 'correctieCategorie')[0].object.value, 'inhoudCorrectie');
+  assert.strictEqual(withP(res.quads, CF + 'corrigeertVersieId')[0].object.value, '2026-07-29T16:28:05+02:00');
+  assert.strictEqual(withP(res.quads, CF + 'corrigeertId')[0].object.value, '77');
+  assert.strictEqual(withP(res.quads, G + 'versieIdentificator').length, 1);
+});
+
+test('transformatie ids are IRIs', async () => {
+  const res = await payloadToQuads(
+    correctionEvent({
+      versieId: '2026-08-02T09:00:00+02:00',
+      correctieCategorie: 'gemistEvent',
+      corrigeert: { id: '78', time: '2026-07-30T10:00:00+02:00' },
+      transformatie: { vanId: 'https://data.vlaanderen.be/id/adres/4711', naarId: 'https://data.vlaanderen.be/id/adres/4712' },
+      attributen: [],
+    }),
+    { resolved: adresContext },
+  );
+  assert.deepStrictEqual(res.dropped, []);
+  for (const [p, v] of [['vanId', '4711'], ['naarId', '4712']]) {
+    const o = withP(res.quads, CF + p)[0].object;
+    assert.strictEqual(o.termType, 'NamedNode');
+    assert.strictEqual(o.value, 'https://data.vlaanderen.be/id/adres/' + v);
+  }
+});

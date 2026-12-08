@@ -8,9 +8,38 @@
     "sf": "http://www.opengis.net/ont/sf#",
     "xsd": "http://www.w3.org/2001/XMLSchema#",
     "objectId": "generiek:lokaleIdentificator",
-    "naamruimte": { "@id": "generiek:naamruimte", "@type": "xsd:anyURI" },
+    "naamruimte": {
+      "@id": "generiek:naamruimte",
+      "@type": "xsd:anyURI"
+    },
     "versieId": "generiek:versieIdentificator",
-    "nisCodes": { "@id": "cf:nisCodes", "@container": "@set" },
+    "nisCodes": {
+      "@id": "cf:nisCodes",
+      "@container": "@set"
+    },
+    "invloedOpHuidigeToestand": "cf:invloedOpHuidigeToestand",
+    "reden": "cf:reden",
+    "correctieCategorie": "cf:correctieCategorie",
+    "corrigeert": {
+      "@id": "cf:corrigeert",
+      "@context": {
+        "id": "cf:corrigeertId",
+        "time": "cf:corrigeertVersieId"
+      }
+    },
+    "transformatie": {
+      "@id": "cf:transformatie",
+      "@context": {
+        "vanId": {
+          "@id": "cf:vanId",
+          "@type": "@id"
+        },
+        "naarId": {
+          "@id": "cf:naarId",
+          "@type": "@id"
+        }
+      }
+    },
     "attributen": {
       "@id": "cf:attributen",
       "@container": "@set",
@@ -18,39 +47,90 @@
         "naam": "@type",
         "oudeWaarde": "cf:oudeWaarde",
         "nieuweWaarde": "cf:nieuweWaarde",
+        "foutieveWaarde": "cf:foutieveWaarde",
         "status": {
           "@id": "cf:status",
           "@context": {
-            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
-            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" }
+            "oudeWaarde": {
+              "@id": "cf:oudeWaarde",
+              "@type": "@id"
+            },
+            "nieuweWaarde": {
+              "@id": "cf:nieuweWaarde",
+              "@type": "@id"
+            },
+            "foutieveWaarde": {
+              "@id": "cf:foutieveWaarde",
+              "@type": "@id"
+            }
           }
         },
         "heeftStraatnaam": {
           "@id": "cf:heeftStraatnaam",
           "@context": {
-            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
-            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" }
+            "oudeWaarde": {
+              "@id": "cf:oudeWaarde",
+              "@type": "@id"
+            },
+            "nieuweWaarde": {
+              "@id": "cf:nieuweWaarde",
+              "@type": "@id"
+            },
+            "foutieveWaarde": {
+              "@id": "cf:foutieveWaarde",
+              "@type": "@id"
+            }
           }
         },
         "heeftPostinfo": {
           "@id": "cf:heeftPostinfo",
           "@context": {
-            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
-            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" }
+            "oudeWaarde": {
+              "@id": "cf:oudeWaarde",
+              "@type": "@id"
+            },
+            "nieuweWaarde": {
+              "@id": "cf:nieuweWaarde",
+              "@type": "@id"
+            },
+            "foutieveWaarde": {
+              "@id": "cf:foutieveWaarde",
+              "@type": "@id"
+            }
           }
         },
         "positie.methode": {
           "@id": "cf:positie.methode",
           "@context": {
-            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
-            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" }
+            "oudeWaarde": {
+              "@id": "cf:oudeWaarde",
+              "@type": "@id"
+            },
+            "nieuweWaarde": {
+              "@id": "cf:nieuweWaarde",
+              "@type": "@id"
+            },
+            "foutieveWaarde": {
+              "@id": "cf:foutieveWaarde",
+              "@type": "@id"
+            }
           }
         },
         "positie.specificatie": {
           "@id": "cf:positie.specificatie",
           "@context": {
-            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
-            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" }
+            "oudeWaarde": {
+              "@id": "cf:oudeWaarde",
+              "@type": "@id"
+            },
+            "nieuweWaarde": {
+              "@id": "cf:nieuweWaarde",
+              "@type": "@id"
+            },
+            "foutieveWaarde": {
+              "@id": "cf:foutieveWaarde",
+              "@type": "@id"
+            }
           }
         },
         "huisnummer": "cf:huisnummer",
@@ -59,7 +139,10 @@
         "positie.geometrie": "cf:positie.geometrie"
       }
     },
-    "gml": { "@id": "geo:asGML", "@type": "geo:gmlLiteral" },
+    "gml": {
+      "@id": "geo:asGML",
+      "@type": "geo:gmlLiteral"
+    },
     "Punt": "sf:Point"
   }
 }

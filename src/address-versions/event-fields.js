@@ -11,6 +11,12 @@ const VERSIE_ID = P.generiek + 'versieIdentificator';
 const ATTRIBUTEN = P.cf + 'attributen';
 const OUDE = P.cf + 'oudeWaarde';
 const NIEUWE = P.cf + 'nieuweWaarde';
+const FOUTIEVE = P.cf + 'foutieveWaarde';
+const INVLOED = P.cf + 'invloedOpHuidigeToestand';
+const CATEGORIE = P.cf + 'correctieCategorie';
+const CORRIGEERT = P.cf + 'corrigeert';
+const CORRIGEERT_VERSIE_ID = P.cf + 'corrigeertVersieId';
+const CE_DATASCHEMA = P.ce + 'dataschema';
 const RDF_TYPE = P.rdf + 'type';
 const SF_POINT = P.sf + 'Point';
 const AS_GML = P.geo + 'asGML';
@@ -34,6 +40,17 @@ export const valueKey = (v) => (v.termType === 'Point' ? `POINT ${ntriples(v.gml
 
 const subjectsOf = (store, predicate) => store.getSubjects(predicate, null, null);
 const objectsOf = (store, s, predicate) => store.getObjects(s, predicate, null);
+
+// ce:id, ce:type and ce:dataschema of the single envelope subject; all null when it is not unique.
+export function readEnvelope(rdfEvent) {
+  const none = { ceId: null, type: null, dataschema: null };
+  const store = new Store(rdfEvent?.quads ?? []);
+  const subjects = subjectsOf(store, CE_ID);
+  if (subjects.length !== 1) return none;
+  const first = (p) => objectsOf(store, subjects[0], p)[0]?.value ?? null;
+  const ids = objectsOf(store, subjects[0], CE_ID);
+  return ids.length === 1 ? { ceId: ids[0].value, type: first(CE_TYPE), dataschema: first(CE_DATASCHEMA) } : none;
+}
 
 export function readCeId(rdfEvent) {
   const store = new Store(rdfEvent?.quads ?? []);
@@ -76,20 +93,28 @@ export function readEvent(rdfEvent) {
       time: one(store, env, CE_TIME, 'ce:time'),
       type: one(store, env, CE_TYPE, 'ce:type'),
       objectId: one(store, root, OBJECT_ID, 'generiek:lokaleIdentificator'),
-      versieId: one(store, root, VERSIE_ID, 'generiek:versieIdentificator'),
     };
     const missing = Object.values(parts).find((p) => p.detail);
     if (missing) return { ok: false, detail: missing.detail };
     const fields = Object.fromEntries(Object.entries(parts).map(([k, p]) => [k, p.value]));
+    // Optional here: a missing versieId is reported by the process, not the accessor.
+    fields.versieId = objectsOf(store, root, VERSIE_ID)[0]?.value ?? null;
     // Optional: only present when an envelope context maps basisregisterseventtype.
     const eventTypes = objectsOf(store, env, EVENTTYPE);
     fields.eventType = eventTypes.length ? eventTypes[0].value : null;
+
+    const invloed = objectsOf(store, root, INVLOED)[0]?.value;
+    fields.invloed = invloed === 'true' ? true : invloed === 'false' ? false : null;
+    fields.categorie = objectsOf(store, root, CATEGORIE)[0]?.value ?? null;
+    const corrigeert = objectsOf(store, root, CORRIGEERT)[0];
+    fields.corrigeertVersieId = (corrigeert && objectsOf(store, corrigeert, CORRIGEERT_VERSIE_ID)[0]?.value) ?? null;
 
     fields.attributes = objectsOf(store, root, ATTRIBUTEN).map((node) => {
       const types = objectsOf(store, node, RDF_TYPE);
       return {
         cls: types.length ? types[0].value : null,
         oude: objectsOf(store, node, OUDE).map((t) => toValue(store, t)),
+        foute: objectsOf(store, node, FOUTIEVE).map((t) => toValue(store, t)),
         nieuwe: objectsOf(store, node, NIEUWE).map((t) => toValue(store, t)),
       };
     });
