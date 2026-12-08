@@ -17,7 +17,7 @@ GRAR may only add a JSON-LD context through an HTTP `Link` header. We therefore 
 
 | Context | Applied by | What it does |
 |---|---|---|
-| [`contexts/envelope.jsonld`](contexts/envelope.jsonld) | GRAR, via the `Link` header | Maps the envelope and the two extension attributes to RDF. `data` is mapped with `@json`, so the payload becomes one `rdf:JSON` literal and the envelope context can never leak into it. |
+| [`contexts/envelope.jsonld`](contexts/envelope.jsonld) | GRAR, via the `Link` header | Maps the CloudEvents terms to RDF; the GRAR extension fields come from [`contexts/basisregisters-extensions.jsonld`](contexts/basisregisters-extensions.jsonld), enabled via [`contexts/config-with-extensions.json`](contexts/config-with-extensions.json). `data` is mapped with `@json`, so the payload becomes one `rdf:JSON` literal and the envelope context can never leak into it. |
 | [`contexts/adres-payload.jsonld`](contexts/adres-payload.jsonld) | The consumer (e.g. an LDIO pipeline), on the content of `data` | Maps the payload of the address schema (`…/wijzigingen/adres/2026-01-21/adres.json`) to RDF. The consumer picks the context based on `dataschema`. |
 
 Following the CloudEvents model, `data` is treated as a separate payload. It is parsed according to its
@@ -381,8 +381,9 @@ A `--db` file made by the JSON version is refused, with the message to start a f
 ## Layout
 
 ```
-contexts/   envelope.jsonld, adres-payload.jsonld
-src/        rdf.js (JSON-LD → quads), discover.js (finding the payload context), simulate.js (discovery demos),
+contexts/   envelope.jsonld, adres-payload.jsonld, basisregisters-extensions.jsonld,
+            config.json, config-with-extensions.json
+src/        config.js (context configuration), rdf.js (JSON-LD → quads), discover.js (finding the payload context), simulate.js (discovery demos),
             fetch-page.js, summarize.js (Turtle + summary), cli.js,
             event-rdf.js (events → RDF for feed B), address-versions.js (address versions CLI)
 src/address-versions/   state store (SQLite, N-Triples), event fields (RDF accessor), mapping table, event rules,
