@@ -31,7 +31,7 @@ const attr = (res, naam) => {
 };
 
 test('selects the address payload context by dataschema', () => {
-  assert.match(create.context, /adres-payload\.jsonld$/);
+  assert.match(create.context, /wijzigingen-payload\.jsonld$/);
 });
 
 test('maps identifier and nisCodes', () => {
@@ -233,7 +233,7 @@ test('a non-IRI string on a string attribute is not reported', async () => {
 });
 
 const ST = 'https://data.vlaanderen.be/id/concept/adresstatus/';
-const adresContext = { context: loadJson(new URL('../contexts/adres-payload.jsonld', import.meta.url)), source: 'adres-payload.jsonld' };
+const adresContext = { context: loadJson(new URL('../contexts/wijzigingen-payload.jsonld', import.meta.url)), source: 'wijzigingen-payload.jsonld' };
 const correctionEvent = (data) => ({ id: 'c-1', type: 'basisregisters.address.correction.update.v1', data });
 
 test('correction fields become RDF', async () => {

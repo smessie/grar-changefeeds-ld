@@ -523,8 +523,8 @@ test('--bootstrap and --repair on one address load the history once', async () =
 });
 
 // Invented correction events; every schema resolves to the shipped address payload context.
-const adresContext = loadJson(new URL('../contexts/adres-payload.jsonld', import.meta.url));
-const withAdres = async () => ({ context: adresContext, via: 'config', source: 'adres-payload.jsonld', warnings: [] });
+const adresContext = loadJson(new URL('../contexts/wijzigingen-payload.jsonld', import.meta.url));
+const withAdres = async () => ({ context: adresContext, via: 'config', source: 'wijzigingen-payload.jsonld', warnings: [] });
 const CORRECTION_TIME = '2026-08-02T09:00:00.1+02:00';
 const FAULTY = '2026-07-29T16:28:05+02:00';
 const created = {

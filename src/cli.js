@@ -6,8 +6,12 @@ import { createResolver, fetchSchema } from './discover.js';
 import { DEFAULT_CONFIG_PATH, readConfig, envelopeContextOf } from './config.js';
 import { SIMULATIONS, simulatedResolver } from './simulate.js';
 
+// The v3 change feeds on the GRAR staging API.
+const FEEDS = ['adressen', 'gebouwen', 'gebouweenheden', 'gemeenten', 'percelen', 'postinfo', 'straatnamen'];
+
 const USAGE = `Usage:
-  node src/cli.js adressen <pagina...>        fetch pages (needs GRAR_API_KEY)
+  node src/cli.js <feed> <pagina...>          fetch pages of a feed (needs GRAR_API_KEY)
+                                              feed: ${FEEDS.join(', ')}
   node src/cli.js --file <events.json> [name] convert a local JSON array of events
 Options:
   --contexts <file>   payload and envelope contexts (default ${DEFAULT_CONFIG_PATH})
@@ -74,15 +78,15 @@ if (first === '--file' && rest[0]) {
   const name = rest[1] ?? (simulate ? `local-${simulate}` : 'local');
   const resolve = simulate ? simulatedResolver(simulate) : createResolver({ config, discover, loadSchema });
   console.log(JSON.stringify(await convert(loadJson(rest[0]), name, resolve, envelopeContext), null, 2));
-} else if (first === 'adressen' && rest.length) {
+} else if (FEEDS.includes(first) && rest.length) {
   for (const pagina of rest) {
     try {
-      const page = await fetchPageWithHeaders('adressen', pagina);
+      const page = await fetchPageWithHeaders(first, pagina);
       // Live: the configured contexts; discovery (x-jsonld-context, anchored Link header) is opt-in.
       const resolve = simulate
         ? simulatedResolver(simulate)
         : createResolver({ config, discover, loadSchema, linkHeader: page.link, base: page.url });
-      const summary = await convert(page.events, `adressen-${pagina}`, resolve, envelopeContext);
+      const summary = await convert(page.events, `${first}-${pagina}`, resolve, envelopeContext);
       console.log(JSON.stringify({ pagina, ...summary }, null, 2));
     } catch (e) {
       console.error(`pagina ${pagina}: ${e.message}`);

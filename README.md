@@ -18,7 +18,7 @@ GRAR may only add a JSON-LD context through an HTTP `Link` header. We therefore 
 | Context | Applied by | What it does |
 |---|---|---|
 | [`contexts/envelope.jsonld`](contexts/envelope.jsonld) | GRAR, via the `Link` header | Maps the CloudEvents terms to RDF; the GRAR extension fields come from [`contexts/basisregisters-extensions.jsonld`](contexts/basisregisters-extensions.jsonld), enabled via [`contexts/config-with-extensions.json`](contexts/config-with-extensions.json). `data` is mapped with `@json`, so the payload becomes one `rdf:JSON` literal and the envelope context can never leak into it. |
-| [`contexts/adres-payload.jsonld`](contexts/adres-payload.jsonld) | The consumer (e.g. an LDIO pipeline), on the content of `data` | Maps the payload of the address schema (`…/wijzigingen/adres/2026-01-21/adres.json`) to RDF. The consumer picks the context based on `dataschema`. |
+| [`contexts/wijzigingen-payload.jsonld`](contexts/wijzigingen-payload.jsonld) | The consumer (e.g. an LDIO pipeline), on the content of `data` | Maps the payload of the seven change-feed schemas (`…/wijzigingen/<object>/2026-01-21/<object>.json` for adres, gebouw, gebouweenheid, gemeente, perceel, postinfo and straatnaam) to RDF. They share one payload shape, so one context covers them all (see "Other change feeds"). The consumer picks the context based on `dataschema`. |
 
 Following the CloudEvents model, `data` is treated as a separate payload. It is parsed according to its
 `dataschema`, and the JSON Schema published by GRAR is authoritative.
@@ -32,7 +32,7 @@ and reuses its IRIs (`https://w3id.org/cloudevents#`,
 It differs in five ways:
 
 - `data` is `@json` instead of a nested node.
-- The payload terms moved to `adres-payload.jsonld`, and `objectid` is spelled `objectId`, as in the feed.
+- The payload terms moved to `wijzigingen-payload.jsonld`, and `objectid` is spelled `objectId`, as in the feed.
 - It declares `@version: 1.1` and `@protected: true`.
 - `oudeWaarde`/`nieuweWaarde` are not coerced to `xsd:string`. This keeps booleans and `Punt` geometries
   (`sf:Point` with a `geo:asGML` literal) intact.
@@ -61,6 +61,26 @@ JSON-LD 1.1 type-scoped contexts work around this:
 
 Both `oudeWaarde` and `nieuweWaarde` are kept, so a consumer can check the old value against its own state.
 
+### Other change feeds
+
+GRAR publishes the same payload shape for seven objects: adres, gebouw, gebouweenheid, gemeente, perceel, postinfo and
+straatnaam. Only the attribute names differ, and none of them clash (`status` is a concept IRI everywhere), so
+`wijzigingen-payload.jsonld` covers all seven and the default config maps every schema to it. Per object:
+
+| Object | IRI-valued attributes | Other attributes |
+|---|---|---|
+| adres | `status`, `heeftStraatnaam`, `heeftPostinfo`, `positie.methode`, `positie.specificatie` | `huisnummer`, `busnummer` (strings), `officieelToegekend` (boolean), `positie.geometrie` (`sf:Point`) |
+| gebouw | `status`, `geometrie.methode` | `geometrie.geometrie` (`Polygoon`, mapped to `sf:Polygon`) |
+| gebouweenheid | `status`, `functie`, `isDeelVan`, `toegekendAdres`, `positie.methode` | `afwijkingVastgesteld` (boolean), `positie.geometrie` (`sf:Point`) |
+| gemeente | `status` | `officieleTaal`, `faciliteitenTaal` (language codes), `gemeentenaam` |
+| perceel | `status`, `toegekendAdres` | |
+| postinfo | `status`, `isToegekendAan` | `postnaam` |
+| straatnaam | `status`, `isToegekendDoor` | `straatnaam`, `homoniemToevoeging` |
+
+The names (`gemeentenaam`, `postnaam`, `straatnaam`, `homoniemToevoeging`) are already JSON-LD value objects
+(`{"@value": "Gent", "@language": "nl"}`), so they become language-tagged literals without extra terms. A list value,
+such as `toegekendAdres`, gives one triple per item. Feed B (address versions) still handles addresses only.
+
 The trade-offs:
 
 - **Not semantically clean.** The attribute name becomes a class (`cf:status`) instead of a `cf:naam` literal.
@@ -83,7 +103,9 @@ options stay in [`src/discover.js`](src/discover.js) as opt-in references.
 {
   "envelope": [],
   "payload": {
-    "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json": "./adres-payload.jsonld"
+    "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json": "./wijzigingen-payload.jsonld",
+    "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/gebouw/2026-01-21/gebouw.json": "./wijzigingen-payload.jsonld",
+    "…": "the other five schemas, mapped to the same file"
   }
 }
 ```
@@ -154,11 +176,17 @@ Convert a local JSON array of events, for example the fixtures. This writes `out
 node src/cli.js --file fixtures/adres-events.json sample
 ```
 
-Fetch and convert pages of the staging address feed. This needs an API key for the basisregisters
-staging API, passed only through the environment and sent as the `x-api-key` header:
+Fetch and convert pages of a staging change feed: `adressen`, `gebouwen`, `gebouweenheden`, `gemeenten`,
+`percelen`, `postinfo` or `straatnamen`. This needs an API key for the basisregisters staging API, passed only
+through the environment and sent as the `x-api-key` header. Put it in a `.env` file (gitignored; see
+[`.env.example`](.env.example)); `npm run feed` and `npm run address-versions` load it:
 
 ```bash
-GRAR_API_KEY=<your key> node src/cli.js adressen 1 59190
+npm run feed -- adressen 1 59190
+```
+
+```bash
+GRAR_API_KEY=<your key> node src/cli.js gemeenten 1
 ```
 
 Options for both commands: `--contexts <file>` (see "Configuration file") and
@@ -237,11 +265,11 @@ npm run address-versions -- --file fixtures/staging-adres-200357-history.json
 ```
 
 ```bash
-GRAR_API_KEY=<your key> npm run address-versions -- --pages 59190
+npm run address-versions -- --pages 59190
 ```
 
 ```bash
-GRAR_API_KEY=<your key> npm run address-versions -- --address 200357
+npm run address-versions -- --address 200357
 ```
 
 `--file` reads local JSON arrays of events, `--pages` fetches pages of the address feed, and `--address`
@@ -344,7 +372,7 @@ and `state-repaired` reports the repair. If the mismatch remains, the history it
 the event is applied without a second fetch. A history that cannot be fetched is reported as `backfill-failed`.
 
 ```bash
-GRAR_API_KEY=<your key> npm run address-versions -- --pages 59190 --repair
+npm run address-versions -- --pages 59190 --repair
 ```
 
 ### `--simulate`
@@ -381,7 +409,7 @@ A `--db` file made by the JSON version is refused, with the message to start a f
 ## Layout
 
 ```
-contexts/   envelope.jsonld, adres-payload.jsonld, basisregisters-extensions.jsonld,
+contexts/   envelope.jsonld, wijzigingen-payload.jsonld (all seven change-feed schemas), basisregisters-extensions.jsonld,
             config.json, config-with-extensions.json
 src/        config.js (context configuration), rdf.js (JSON-LD → quads), discover.js (finding the payload context), simulate.js (discovery demos),
             fetch-page.js, summarize.js (Turtle + summary), cli.js,

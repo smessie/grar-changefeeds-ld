@@ -98,7 +98,7 @@ test('MAPPING has nine rows keyed by class IRI', () => {
 });
 
 const ST = 'https://data.vlaanderen.be/id/concept/adresstatus/';
-const adresContext = { context: loadJson(new URL('../contexts/adres-payload.jsonld', import.meta.url)), source: 'adres-payload.jsonld' };
+const adresContext = { context: loadJson(new URL('../contexts/wijzigingen-payload.jsonld', import.meta.url)), source: 'wijzigingen-payload.jsonld' };
 const correction = (data, over = {}) => ({
   specversion: '1.0',
   id: '900',

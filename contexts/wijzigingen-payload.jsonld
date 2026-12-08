@@ -73,13 +73,70 @@
             "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
           }
         },
+        "functie": {
+          "@id": "cf:functie",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" },
+            "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
+          }
+        },
+        "geometrie.methode": {
+          "@id": "cf:geometrie.methode",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" },
+            "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
+          }
+        },
+        "isDeelVan": {
+          "@id": "cf:isDeelVan",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" },
+            "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
+          }
+        },
+        "toegekendAdres": {
+          "@id": "cf:toegekendAdres",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" },
+            "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
+          }
+        },
+        "isToegekendAan": {
+          "@id": "cf:isToegekendAan",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" },
+            "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
+          }
+        },
+        "isToegekendDoor": {
+          "@id": "cf:isToegekendDoor",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" },
+            "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
+          }
+        },
         "huisnummer": "cf:huisnummer",
         "busnummer": "cf:busnummer",
         "officieelToegekend": "cf:officieelToegekend",
-        "positie.geometrie": "cf:positie.geometrie"
+        "positie.geometrie": "cf:positie.geometrie",
+        "geometrie.geometrie": "cf:geometrie.geometrie",
+        "afwijkingVastgesteld": "cf:afwijkingVastgesteld",
+        "officieleTaal": "cf:officieleTaal",
+        "faciliteitenTaal": "cf:faciliteitenTaal",
+        "gemeentenaam": "cf:gemeentenaam",
+        "straatnaam": "cf:straatnaam",
+        "homoniemToevoeging": "cf:homoniemToevoeging",
+        "postnaam": "cf:postnaam"
       }
     },
     "gml": { "@id": "geo:asGML", "@type": "geo:gmlLiteral" },
-    "Punt": "sf:Point"
+    "Punt": "sf:Point",
+    "Polygoon": "sf:Polygon"
   }
 }

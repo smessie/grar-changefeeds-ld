@@ -6,13 +6,13 @@ import { PAYLOAD_CONTEXT_REL, createResolver } from './discover.js';
 
 export const ADRES_SCHEMA =
   'https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json';
-export const HYPOTHETICAL_CONTEXT_URL = 'https://implementatie.data.vlaanderen.be/hypothetical/adres-payload.jsonld';
+export const HYPOTHETICAL_CONTEXT_URL = 'https://implementatie.data.vlaanderen.be/hypothetical/wijzigingen-payload.jsonld';
 
 // No configured payload contexts: the result shows that discovery alone is enough.
 const noConfig = { baseDir: fileURLToPath(new URL('../contexts/', import.meta.url)), envelope: [], payload: {} };
 
 const schema = loadJson(new URL('../fixtures/discovery/adres.schema.json', import.meta.url));
-const payloadDoc = loadJson(new URL('../contexts/adres-payload.jsonld', import.meta.url));
+const payloadDoc = loadJson(new URL('../contexts/wijzigingen-payload.jsonld', import.meta.url));
 
 // Option A: GRAR's own schema (a real copy) plus one root-level key with the context inline.
 export const annotatedSchema = { ...schema, 'x-jsonld-context': payloadDoc['@context'] };

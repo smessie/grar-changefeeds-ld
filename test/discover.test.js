@@ -7,11 +7,11 @@ import {
 } from '../src/discover.js';
 
 const SCHEMA = 'https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json';
-const CTX_URL = 'https://implementatie.data.vlaanderen.be/hypothetical/adres-payload.jsonld';
+const CTX_URL = 'https://implementatie.data.vlaanderen.be/hypothetical/wijzigingen-payload.jsonld';
 const FEED = 'https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/adressen?pagina=1';
 
 const fixture = (f) => loadJson(new URL(`../fixtures/${f}`, import.meta.url));
-const payloadDoc = loadJson(new URL('../contexts/adres-payload.jsonld', import.meta.url));
+const payloadDoc = loadJson(new URL('../contexts/wijzigingen-payload.jsonld', import.meta.url));
 const schema = fixture('discovery/adres.schema.json');
 const event = fixture('adres-events.json').find((e) => e.id === '5920028');
 
@@ -100,7 +100,7 @@ test('a failing discovery route is reported and the configured context is not to
 test('the shipped config resolves the adres schema as config', async () => {
   const res = await createResolver()(SCHEMA);
   assert.strictEqual(res.via, 'config');
-  assert.strictEqual(res.source, './adres-payload.jsonld');
+  assert.strictEqual(res.source, './wijzigingen-payload.jsonld');
   assert.deepStrictEqual(await nq(res), reference);
 });
 
@@ -112,7 +112,7 @@ test('without discover no schema is fetched', async () => {
 });
 
 test('config wins over discovery', async () => {
-  const config = { baseDir: fileURLToPath(new URL('../contexts', import.meta.url)), envelope: [], payload: { [SCHEMA]: './adres-payload.jsonld' } };
+  const config = { baseDir: fileURLToPath(new URL('../contexts', import.meta.url)), envelope: [], payload: { [SCHEMA]: './wijzigingen-payload.jsonld' } };
   const resolve = createResolver({ config, discover: ['x-jsonld-context'], loadSchema: async () => annotated(CTX_URL), loadContext });
   assert.strictEqual((await resolve(SCHEMA)).via, 'config');
 });
@@ -134,7 +134,7 @@ test('resolution is cached per dataschema', async () => {
   assert.strictEqual(calls, 1);
 });
 
-for (const value of ['./adres-payload.jsonld', '/etc/passwd']) {
+for (const value of ['./wijzigingen-payload.jsonld', '/etc/passwd']) {
   test(`a schema's x-jsonld-context "${value}" is never read as a local path`, async () => {
     const loadSchema = async () => annotated(value);
     // Default loadContext (allow-listed fetch): a scheme-less string is refused, nothing is read.

@@ -1,6 +1,14 @@
 {
-  "envelope": ["./basisregisters-extensions.jsonld"],
+  "envelope": [
+    "./basisregisters-extensions.jsonld"
+  ],
   "payload": {
-    "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json": "./adres-payload.jsonld"
+    "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json": "./wijzigingen-payload.jsonld",
+    "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/gebouw/2026-01-21/gebouw.json": "./wijzigingen-payload.jsonld",
+    "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/gebouweenheid/2026-01-21/gebouweenheid.json": "./wijzigingen-payload.jsonld",
+    "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/gemeente/2026-01-21/gemeente.json": "./wijzigingen-payload.jsonld",
+    "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/perceel/2026-01-21/perceel.json": "./wijzigingen-payload.jsonld",
+    "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/postinfo/2026-01-21/postinfo.json": "./wijzigingen-payload.jsonld",
+    "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/straatnaam/2026-01-21/straatnaam.json": "./wijzigingen-payload.jsonld"
   }
 }

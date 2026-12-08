@@ -10,13 +10,13 @@ import { loadJson } from '../src/rdf.js';
 
 const SCHEMA = 'https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json';
 const baseDir = fileURLToPath(new URL('../contexts', import.meta.url));
-const payloadDoc = loadJson(new URL('../contexts/adres-payload.jsonld', import.meta.url));
+const payloadDoc = loadJson(new URL('../contexts/wijzigingen-payload.jsonld', import.meta.url));
 
 test('readConfig reads the shipped config', () => {
   const c = readConfig();
   assert.ok(c.baseDir.endsWith('/contexts'));
   assert.deepStrictEqual(c.envelope, []);
-  assert.strictEqual(c.payload[SCHEMA], './adres-payload.jsonld');
+  assert.strictEqual(c.payload[SCHEMA], './wijzigingen-payload.jsonld');
 });
 
 test('readConfig rejects a bad shape', () => {
@@ -30,9 +30,9 @@ test('readConfig rejects a bad shape', () => {
 });
 
 test('loadContextValue accepts a path, an object, an array and a URL', async () => {
-  assert.deepStrictEqual(await loadContextValue('./adres-payload.jsonld', { baseDir }), { '@context': payloadDoc['@context'] });
+  assert.deepStrictEqual(await loadContextValue('./wijzigingen-payload.jsonld', { baseDir }), { '@context': payloadDoc['@context'] });
   assert.deepStrictEqual(await loadContextValue({ a: 'https://x/a' }, { baseDir }), { '@context': { a: 'https://x/a' } });
-  const arr = await loadContextValue(['./adres-payload.jsonld', { a: 'https://x/a' }], { baseDir });
+  const arr = await loadContextValue(['./wijzigingen-payload.jsonld', { a: 'https://x/a' }], { baseDir });
   assert.strictEqual(arr['@context'].length, 2);
   assert.deepStrictEqual(arr['@context'][1], { a: 'https://x/a' });
   let calls = 0;
