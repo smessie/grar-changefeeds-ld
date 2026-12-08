@@ -133,3 +133,21 @@ test('resolution is cached per dataschema', async () => {
   await resolve(SCHEMA);
   assert.strictEqual(calls, 1);
 });
+
+for (const value of ['./adres-payload.jsonld', '/etc/passwd']) {
+  test(`a schema's x-jsonld-context "${value}" is never read as a local path`, async () => {
+    const loadSchema = async () => annotated(value);
+    // Default loadContext (allow-listed fetch): a scheme-less string is refused, nothing is read.
+    const res = await createResolver({ config: noConfig, discover: ['x-jsonld-context'], loadSchema })(SCHEMA);
+    assert.strictEqual(res.via, null);
+    assert.strictEqual(res.context, null);
+    assert.match(res.warnings.join(' '), /x-jsonld-context of .*adres\.json/);
+    // The string reaches loadContext, the only thing that may interpret it.
+    const seen = [];
+    const spy = async (u) => { seen.push(u); throw new Error('spy refuses'); };
+    const res2 = await createResolver({ config: noConfig, discover: ['x-jsonld-context'], loadSchema, loadContext: spy })(SCHEMA);
+    assert.deepStrictEqual(seen, [value]);
+    assert.strictEqual(res2.context, null);
+    assert.match(res2.warnings.join(' '), /spy refuses/);
+  });
+}
