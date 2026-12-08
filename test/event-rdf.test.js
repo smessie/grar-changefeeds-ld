@@ -67,3 +67,18 @@ test('warnings of the resolver are passed through', async () => {
   assert.equal(r.via, null);
   assert.deepEqual((await eventToRdf(create, { resolve: createResolver() })).warnings, []);
 });
+
+test('data null sets annulled without a lookup', async () => {
+  const resolve = async () => {
+    throw new Error('resolver must not be called');
+  };
+  const annulled = { specversion: '1.0', id: '7001', type: 'basisregisters.address.update.v1', subject: 'https://data.vlaanderen.be/id/adres/4711', data: null };
+  const r = await eventToRdf(annulled, { resolve });
+  assert.equal(r.annulled, true);
+  assert.equal(r.error, null);
+  assert.equal(r.via, null);
+  assert.deepEqual(r.warnings, []);
+  assert.deepEqual(r.dropped, []);
+  assert.ok(has(r.quads, CE + 'id', '7001'));
+  assert.equal((await eventToRdf(create, { resolve: createResolver() })).annulled, false);
+});

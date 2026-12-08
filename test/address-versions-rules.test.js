@@ -356,6 +356,8 @@ test('kindOf and isCorrection on correction types', () => {
   }
   assert.equal(kindOf('basisregisters.address.correction.v1'), null);
   assert.equal(isCorrection('basisregisters.address.correction.v1'), false);
+  assert.equal(kindOf('basisregisters.address.correction.foo.v1'), null);
+  assert.equal(isCorrection('basisregisters.address.correction.foo.v1'), false);
   assert.equal(isCorrection(undefined), false);
   assert.deepEqual(CATEGORIES, ['gemistEvent', 'inhoudCorrectie']);
   assert.equal(REPORT.eventAnnulled, 'event-annulled');

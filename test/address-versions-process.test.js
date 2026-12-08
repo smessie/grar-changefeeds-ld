@@ -7,6 +7,7 @@ import { processEvents, historyStartReport } from '../src/address-versions/proce
 import { eventsToRdf } from '../src/event-rdf.js';
 import { createResolver } from '../src/discover.js';
 import { ADRES_SCHEMA } from '../src/simulate.js';
+import { loadJson } from '../src/rdf.js';
 
 const load = (f) => JSON.parse(readFileSync(new URL(`../fixtures/${f}`, import.meta.url), 'utf8'));
 const historyJson = load('staging-adres-200357-history.json');
@@ -147,16 +148,37 @@ test('edge-2 without a payload context gives no-payload-context', async () => {
   assert.strictEqual(result.members, 0);
 });
 
-test('no-payload-context with a numeric id is marked processed, and not reported again', async () => {
-  const [e] = await eventsToRdf([{ ...edgeJson[1], id: '42' }]);
+test('no context without dataschema is final', async () => {
+  const { dataschema, ...noSchema } = edgeJson[1];
+  const [e, other] = await eventsToRdf([
+    { ...noSchema, id: '42' },
+    { ...edgeJson[1], id: '44', type: 'basisregisters.building.update.v1' },
+  ]);
+  assert.strictEqual(e.via, null);
+  const { store, runId, result } = await run([e, other]);
+  assert.deepStrictEqual(store.reports(runId).map((r) => [r.kind, r.ceId]), [
+    ['no-payload-context', '42'],
+    ['no-payload-context', '44'],
+  ]);
+  assert.strictEqual(result.skipped, 2);
+  assert.strictEqual(store.isProcessed(42), true);
+  assert.strictEqual(store.isProcessed(44), true);
+  const again = await run([e, other], {}, store);
+  assert.deepStrictEqual(store.reports(again.runId), []);
+  assert.strictEqual(again.result.alreadyProcessed, 2);
+});
+
+test('no context for an address schema stays unprocessed', async () => {
+  const [e] = await eventsToRdf([
+    { ...edgeJson[1], id: '7002', type: 'basisregisters.address.correction.update.v1', dataschema: 'https://example.test/unknown.json' },
+  ]);
   assert.strictEqual(e.via, null);
   const { store, runId, result } = await run([e]);
-  assert.deepStrictEqual(store.reports(runId).map((r) => [r.kind, r.ceId]), [['no-payload-context', '42']]);
-  assert.strictEqual(result.skipped, 1);
-  assert.strictEqual(store.isProcessed(42), true);
+  assert.deepStrictEqual(store.reports(runId).map((r) => [r.kind, r.ceId]), [['no-payload-context', '7002']]);
+  assert.strictEqual(store.isProcessed(7002), false);
+  assert.strictEqual(result.skipped, 0);
   const again = await run([e], {}, store);
-  assert.deepStrictEqual(store.reports(again.runId), []);
-  assert.strictEqual(again.result.alreadyProcessed, 1);
+  assert.deepStrictEqual(store.reports(again.runId).map((r) => r.kind), ['no-payload-context']);
 });
 
 test('an embedded @context gives invalid-id and the next event is still applied', async () => {
@@ -498,4 +520,126 @@ test('--bootstrap and --repair on one address load the history once', async () =
     [ascending[12].sourceId, 'state rebuilt from history; 1 missed events written'],
   ]);
   assert.deepStrictEqual(snapshot(store), snapshot(full.store).slice(0, 13));
+});
+
+// Invented correction events; every schema resolves to the shipped address payload context.
+const adresContext = loadJson(new URL('../contexts/adres-payload.jsonld', import.meta.url));
+const withAdres = async () => ({ context: adresContext, via: 'config', source: 'adres-payload.jsonld', warnings: [] });
+const CORRECTION_TIME = '2026-08-02T09:00:00.1+02:00';
+const FAULTY = '2026-07-29T16:28:05+02:00';
+const created = {
+  specversion: '1.0',
+  id: '6000',
+  time: FAULTY,
+  type: 'basisregisters.address.create.v1',
+  dataschema: 'https://example.test/schemas/adres.json',
+  subject: 'https://data.vlaanderen.be/id/adres/4711',
+  data: {
+    objectId: '4711',
+    naamruimte: NAAMRUIMTE,
+    versieId: FAULTY,
+    attributen: [{ naam: 'huisnummer', oudeWaarde: null, nieuweWaarde: '2' }],
+  },
+};
+const correction = (id, data = {}, over = {}) => ({
+  specversion: '1.0',
+  id: String(id),
+  time: CORRECTION_TIME,
+  type: 'basisregisters.address.correction.update.v1',
+  dataschema: 'https://example.test/schemas/adres-correctie.json',
+  subject: 'https://data.vlaanderen.be/id/adres/4711',
+  data: {
+    objectId: '4711',
+    naamruimte: NAAMRUIMTE,
+    versieId: '2026-08-02T09:00:00+02:00',
+    invloedOpHuidigeToestand: true,
+    correctieCategorie: 'inhoudCorrectie',
+    corrigeert: { id: '6000', time: FAULTY },
+    attributen: [{ naam: 'huisnummer', oudeWaarde: '1', foutieveWaarde: '2', nieuweWaarde: '3' }],
+    ...data,
+  },
+  ...over,
+});
+const withAdresRdf = (events) => eventsToRdf(events, { resolve: withAdres });
+
+test('annulled event is reported and marked processed', async () => {
+  const [e] = await eventsToRdf([
+    { specversion: '1.0', id: '7001', type: 'basisregisters.address.update.v1', subject: 'https://data.vlaanderen.be/id/adres/4711', data: null },
+  ]);
+  assert.strictEqual(e.annulled, true);
+  const { store, runId, result } = await run([e]);
+  const reports = store.reports(runId);
+  assert.deepStrictEqual(reports.map((r) => [r.kind, r.ceId]), [['event-annulled', '7001']]);
+  assert.strictEqual(reports[0].detail, 'data is null; event annulled');
+  assert.strictEqual(store.isProcessed(7001), true);
+  assert.strictEqual(result.skipped, 1);
+  assert.strictEqual(result.members, 0);
+  const again = await run([e], {}, store);
+  assert.deepStrictEqual(store.reports(again.runId), []);
+  assert.strictEqual(again.result.alreadyProcessed, 1);
+});
+
+test('correction.transform without objectId', async () => {
+  const [e] = await withAdresRdf([
+    {
+      specversion: '1.0',
+      id: '7003',
+      time: CORRECTION_TIME,
+      type: 'basisregisters.address.correction.transform.v1',
+      dataschema: 'https://example.test/schemas/adres-transformatie.json',
+      subject: 'https://data.vlaanderen.be/id/adres/4711',
+      data: { transformatie: { vanId: 'https://data.vlaanderen.be/id/adres/4711', naarId: 'https://data.vlaanderen.be/id/adres/4712' } },
+    },
+  ]);
+  const { store, runId, result } = await run([e]);
+  assert.deepStrictEqual(store.reports(runId).map((r) => [r.kind, r.ceId]), [['transform-skipped', '7003']]);
+  assert.strictEqual(store.isProcessed(7003), true);
+  assert.strictEqual(result.skipped, 1);
+});
+
+test('correction without versieId uses ce:time', async () => {
+  const { versieId, ...noVersieId } = correction(7004).data;
+  const events = await withAdresRdf([created, correction(7004, {}, { data: noVersieId })]);
+  const { store, runId, result } = await run(events);
+  assert.deepStrictEqual(store.reports(runId), []);
+  assert.strictEqual(result.members, 2);
+  const m = [...store.members({ all: true })].find((x) => x.ceId === '7004');
+  assert.ok(m.puri.endsWith(`/4711/${CORRECTION_TIME}`), m.puri);
+  assert.strictEqual(m.revisionOf, `${NAAMRUIMTE}/4711/${FAULTY}`);
+});
+
+test('unknown correctieCategorie is invalid-id', async () => {
+  const { store, runId, result } = await run(await withAdresRdf([created, correction(7005, { correctieCategorie: 'iets' })]));
+  const reports = store.reports(runId);
+  assert.deepStrictEqual(reports.map((r) => [r.kind, r.ceId, r.objectId]), [['invalid-id', '7005', '4711']]);
+  assert.strictEqual(reports[0].detail, 'cf:correctieCategorie "iets" is not gemistEvent or inhoudCorrectie');
+  assert.strictEqual(result.members, 1);
+  assert.strictEqual(store.isProcessed(7005), false);
+});
+
+test('a correction without cf:corrigeertVersieId is invalid-id and writes no member', async () => {
+  const { corrigeert, ...noCorrigeert } = correction(7006).data;
+  const { store, runId, result } = await run(await withAdresRdf([correction(7006, {}, { data: noCorrigeert })]));
+  const reports = store.reports(runId);
+  assert.deepStrictEqual(reports.map((r) => r.kind), ['invalid-id']);
+  assert.strictEqual(reports[0].detail, 'missing cf:corrigeertVersieId');
+  assert.strictEqual(result.members, 0);
+  assert.strictEqual([...store.members({ all: true })].length, 0);
+});
+
+test('an unsafe cf:corrigeertVersieId is invalid-id and writes no member', async () => {
+  const events = await withAdresRdf([created, correction(7007, { corrigeert: { id: '6000', time: 'x> <y' } })]);
+  const { store, runId, result } = await run(events);
+  const reports = store.reports(runId);
+  assert.deepStrictEqual(reports.map((r) => r.kind), ['invalid-id']);
+  assert.strictEqual(reports[0].detail, 'cf:corrigeertVersieId "x> <y" is not an ISO-8601 date-time with offset');
+  assert.strictEqual(result.members, 1);
+  assert.ok([...store.members({ all: true })].every((m) => m.ceId !== '7007'));
+});
+
+test('an unknown correction kind is unsupported-object', async () => {
+  const events = await withAdresRdf([created, correction(7008, {}, { type: 'basisregisters.address.correction.foo.v1' })]);
+  const { store, runId, result } = await run(events);
+  assert.deepStrictEqual(store.reports(runId).map((r) => [r.kind, r.ceId]), [['unsupported-object', '7008']]);
+  assert.strictEqual(result.members, 1);
 });

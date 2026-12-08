@@ -44,11 +44,11 @@ export const REPORT = Object.freeze({
 
 export const CATEGORIES = ['gemistEvent', 'inhoudCorrectie'];
 
-const CORRECTION_TYPE = /^basisregisters\.address\.correction\.[^.]+\.v\d+$/;
+const CORRECTION_TYPE = /^basisregisters\.address\.correction\.(create|update|delete|transform)\.v\d+$/;
 export const isCorrection = (type) => typeof type === 'string' && CORRECTION_TYPE.test(type);
 
 // The kind of a basisregisters.address.* CloudEvents type, else null. A correction gives the kind it
-// corrects ("correction.update" -> "update"); a type with no kind after "correction" gives null.
+// corrects ("correction.update" -> "update"); a correction of any other kind gives null.
 export function kindOf(type) {
   if (typeof type !== 'string' || !type.startsWith(ADDRESS_PREFIX)) return null;
   const parts = type.split('.');

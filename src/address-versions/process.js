@@ -1,7 +1,7 @@
 // Orchestrator: apply per-event RDF (RdfEvent from src/event-rdf.js) in ascending ce:id order,
 // with resume, backfill from history and versieId collision reporting.
-import { applyEvent, kindOf, REPORT } from './rules.js';
-import { readEvent, readCeId } from './event-fields.js';
+import { applyEvent, kindOf, isCorrection, CATEGORIES, effectiveVersieId, REPORT } from './rules.js';
+import { readEvent, readCeId, readEnvelope } from './event-fields.js';
 import { MAPPING } from './mapping.js';
 import { PREFIXES } from './prefixes.js';
 
@@ -12,35 +12,61 @@ const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?([+-]\d{2}:\d{2}|
 const INVALID_IRI = ':invalid-iri';
 
 const isNumeric = (v) => typeof v === 'string' && ID_PATTERN.test(v);
+const notDateTime = (label, v) => `${label} ${JSON.stringify(v)} is not an ISO-8601 date-time with offset`;
 
+// Why the fields cannot be applied, or null. Every value checked here ends up in a member IRI or literal.
 function formatDetail(fields) {
   if (!isNumeric(fields.ceId)) return `ce:id ${JSON.stringify(fields.ceId)} is not numeric`;
   if (!isNumeric(fields.objectId)) {
     return `generiek:lokaleIdentificator ${JSON.stringify(fields.objectId)} is not numeric`;
   }
-  if (!DATE_TIME.test(fields.versieId)) {
-    return `generiek:versieIdentificator ${JSON.stringify(fields.versieId)} is not an ISO-8601 date-time with offset`;
-  }
-  if (!DATE_TIME.test(fields.time)) {
-    return `ce:time ${JSON.stringify(fields.time)} is not an ISO-8601 date-time with offset`;
+  // ce:time first: a correction without a versieId takes its ce:time as versieId.
+  if (!DATE_TIME.test(fields.time)) return notDateTime('ce:time', fields.time);
+  if (fields.versieId === null) return 'missing generiek:versieIdentificator';
+  if (!DATE_TIME.test(fields.versieId)) return notDateTime('generiek:versieIdentificator', fields.versieId);
+  if (isCorrection(fields.type)) {
+    if (!CATEGORIES.includes(fields.categorie)) {
+      return `cf:correctieCategorie ${JSON.stringify(fields.categorie)} is not ${CATEGORIES.join(' or ')}`;
+    }
+    // Becomes the prov:wasRevisionOf IRI of a content correction.
+    if (fields.corrigeertVersieId === null) return 'missing cf:corrigeertVersieId';
+    if (!DATE_TIME.test(fields.corrigeertVersieId)) return notDateTime('cf:corrigeertVersieId', fields.corrigeertVersieId);
   }
   return null;
 }
 
 // Classifies one RdfEvent: { fields } when it can be applied, else { report, ceId }
-// (and noContext: true for an event whose context lookup succeeded but found no context).
+// (and final: true for an event that can never be applied, so it is marked processed).
 function inspect(rdfEvent) {
   if (rdfEvent?.error) {
     const ceId = rdfEvent.sourceId ? rdfEvent.sourceId : null;
     return { report: { kind: REPORT.invalidId, ceId, objectId: null, detail: `conversion failed: ${rdfEvent.error}` } };
+  }
+  if (rdfEvent?.annulled) {
+    const ceId = readCeId(rdfEvent);
+    return {
+      final: true,
+      ceId,
+      report: { kind: REPORT.eventAnnulled, ceId, objectId: null, detail: 'data is null; event annulled' },
+    };
+  }
+  const { ceId: envelopeId, type, dataschema } = readEnvelope(rdfEvent);
+  // A correction.transform carries no objectId: skip it before reading the address fields.
+  if (isCorrection(type) && kindOf(type) === 'transform') {
+    return {
+      final: true,
+      ceId: envelopeId,
+      report: { kind: REPORT.transformSkipped, ceId: envelopeId, objectId: null, detail: 'transform events are not applied' },
+    };
   }
   if (rdfEvent?.via === null) {
     const ceId = readCeId(rdfEvent);
     const warnings = rdfEvent.warnings ?? [];
     const failed = warnings.length > 0;
     return {
-      // A failed lookup may succeed later: only a successful lookup without a context is final.
-      noContext: !failed,
+      // A failed lookup may succeed later, and an address event with a dataschema may get a context from an
+      // updated config: only the rest is final.
+      final: !failed && !(dataschema && kindOf(type) !== null),
       ceId,
       report: {
         kind: REPORT.noPayloadContext,
@@ -56,6 +82,7 @@ function inspect(rdfEvent) {
   if (!read.ok) {
     return { report: { kind: REPORT.invalidId, ceId: readCeId(rdfEvent), objectId: null, detail: read.detail } };
   }
+  if (isCorrection(read.fields.type)) read.fields.versieId = effectiveVersieId(read.fields);
   const detail = formatDetail(read.fields);
   if (detail) {
     const { ceId, objectId } = read.fields;
@@ -119,10 +146,10 @@ export async function processEvents(
 
   const reportNow = (report) => store.transaction(() => store.addReport(runId, report));
 
-  // An event that cannot be applied. Only a no-payload-context event with a numeric ce:id is
-  // marked processed (like an unsupported event); the rest stay unprocessed.
-  const reject = ({ report, noContext, ceId }) => {
-    if (!noContext || !isNumeric(ceId)) {
+  // An event that cannot be applied. Only a final event with a numeric ce:id is marked processed
+  // (like an unsupported event); the rest stay unprocessed.
+  const reject = ({ report, final, ceId }) => {
+    if (!final || !isNumeric(ceId)) {
       reportNow(report);
       return;
     }
