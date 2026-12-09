@@ -297,10 +297,10 @@ test('delete emits a tombstone; later update is skipped; create re-opens with re
   assert.equal(c.member.tombstone, false);
 });
 
-test('create on live address replaces and warns', async () => {
+test('create on live address is an upsert: state replaced, no report', async () => {
   const s0 = (await apply(null, ev(1, 'create', '5', 'v1', [['huisnummer', null, '9'], ['busnummer', null, 'A']]))).state;
   const { state, reports } = await apply(s0, ev(2, 'create', '5', 'v2', [['huisnummer', null, '3']]));
-  assert.deepEqual(reports.map((r) => r.kind), ['create-on-existing']);
+  assert.deepEqual(reports, []);
   assert.equal(state.quads.length, 1);
   assert.deepEqual(onAddress(state, '5', HUISNUMMER).map((o) => o.value), ['3']);
 });
@@ -424,7 +424,7 @@ test('gemistEvent update compares with oudeWaarde', async () => {
   assert.equal(r.member.revisionOf, null);
 });
 
-test('correction.create on a live address replaces without create-on-existing', async () => {
+test('correction.create on a live address replaces the state', async () => {
   const s0 = await live('voorgesteld');
   const r = await apply(
     s0,

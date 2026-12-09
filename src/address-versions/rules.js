@@ -21,7 +21,6 @@ const AS_GML = P.geo + 'asGML';
 const GML_LITERAL = P.geo + 'gmlLiteral';
 
 export const REPORT = Object.freeze({
-  createOnExisting: 'create-on-existing',
   oudeWaardeMismatch: 'oudeWaarde-mismatch',
   updateAfterDelete: 'update-after-delete',
   deleteAfterDelete: 'delete-after-delete',
@@ -232,10 +231,9 @@ export function applyEvent(prev, fields, { skip = new Set() } = {}) {
   };
 
   if (kind === 'create') {
+    // A create on a known address is an upsert: GRAR re-creates an address after a corrected removal,
+    // and a page may be processed again.
     const reports = [];
-    if (prev && !prev.deleted && !correction) {
-      reports.push(report(REPORT.createOnExisting, 'create on a live address; state replaced'));
-    }
     const parsed = { address: new Map(), position: new Map() };
     applyAttributes(parsed, attributes, { skip, compare: false, report: (k, d) => reports.push(report(k, d)) });
     return versionOf(parsed, reports);

@@ -81,6 +81,19 @@ The names (`gemeentenaam`, `postnaam`, `straatnaam`, `homoniemToevoeging`) are a
 (`{"@value": "Gent", "@language": "nl"}`), so they become language-tagged literals without extra terms. A list value,
 such as `toegekendAdres`, gives one triple per item. Feed B (address versions) still handles addresses only.
 
+Transform events (a readdressing, a street rename, a municipal merger) have their own schemas,
+`gemeente-transform.json`, `straatnaam-transform.json` and `adres-transform.json`, and a different `data` shape without
+`objectId` or `attributen`. The same context maps them:
+
+| Schema | `data` | RDF |
+|---|---|---|
+| `gemeente-transform.json` | `vanId`, `naarId` | `cf:vanId`, `cf:naarId` (IRIs) |
+| `straatnaam-transform.json` | `vanId`, `naarIds` (list), `nisCodes` | `cf:vanId`, one `cf:naarId` per item |
+| `adres-transform.json` | `transformaties` (list of `{vanId, naarId}`), `nisCodes` | one `cf:transformaties` node per pair, with `cf:vanId` and `cf:naarId` |
+
+An event's `dataschema` names the environment it came from, so the default config maps every schema twice: under
+`docs.basisregisters.staging-vlaanderen.be` and under `docs.basisregisters.vlaanderen.be` (production).
+
 The trade-offs:
 
 - **Not semantically clean.** The attribute name becomes a class (`cf:status`) instead of a `cf:naam` literal.
@@ -105,7 +118,7 @@ options stay in [`src/discover.js`](src/discover.js) as opt-in references.
   "payload": {
     "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json": "./wijzigingen-payload.jsonld",
     "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/gebouw/2026-01-21/gebouw.json": "./wijzigingen-payload.jsonld",
-    "…": "the other five schemas, mapped to the same file"
+    "…": "the other schemas, mapped to the same file"
   }
 }
 ```
@@ -298,13 +311,16 @@ how each payload context was found per route (`discovery`, as in feed A), the re
 the first 20 report details and the output path. A page or address that cannot be fetched is printed to stderr,
 the run continues and the exit code is 1.
 
+A create for an address that already has state is an upsert: the state is replaced without a report. GRAR re-creates an
+address under the same `objectId` after a corrected removal, and a page may be processed again.
+
 Reports are kept per run. The kinds are:
-- `create-on-existing`: a create on a live address; the state is replaced.
 - `oudeWaarde-mismatch`: the old value in an update differs from the stored state.
 - `update-after-delete`, `delete-after-delete`: an event on a deleted address.
 - `unknown-object`: an update or delete on an address without state; the event stays unprocessed.
 - `out-of-order`: an event older than the last event applied to that address; it is skipped and stays unprocessed.
-- `transform-skipped`: transform events (`address.transform` and `address.correction.transform`) are not applied.
+- `transform-skipped`: transform events (`address.transform` and `address.correction.transform`) are not applied. They carry
+  no `objectId`, so they are recognised by `type` before the address fields are read, and marked processed.
 - `correction-history-only`: a correction whose `invloedOpHuidigeToestand` is not `true`; it is not applied and the state stays as it was.
 - `event-annulled`: an event whose `data` is `null`; it is skipped and marked processed.
 - `unsupported-object`: an event type that is not an address event.
@@ -338,7 +354,7 @@ What feed B does:
 |---|---|
 | correction with `invloedOpHuidigeToestand` not `true` | `correction-history-only`; not applied |
 | `correction.transform` | `transform-skipped`; it has no `objectId` |
-| `correction.create` | applied as a create; on a live address it replaces the state without `create-on-existing` |
+| `correction.create` | applied as a create; on a live address it replaces the state |
 | `correction.update`, `gemistEvent` | applied as an update, the stored state is compared with `oudeWaarde` |
 | `correction.update`, `inhoudCorrectie` | applied as an update, the stored state is compared with `foutieveWaarde` (a difference is an `oudeWaarde-mismatch`; `--repair` works as usual) |
 | `correction.delete` | applied as a delete, giving a tombstone |
