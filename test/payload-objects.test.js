@@ -130,3 +130,45 @@ test('a bare id on a reference attribute is reported as invalid-iri', async () =
   const res = await payloadToQuads(event('gebouweenheid', '40001', [change('isDeelVan', '30001')], { nisCodes: [] }));
   assert.deepStrictEqual(res.dropped, ['isDeelVan:invalid-iri']);
 });
+
+// Transform events have their own schemas (<register>-transform.json) and data shape.
+const transformEvent = (n, data) => ({ dataschema: schema(n).replace(`${n}.json`, `${n}-transform.json`), data });
+const pairs = (res, p) => withP(res, CF + p).map((q) => q.object);
+
+test('gemeente transform: vanId and naarId are IRIs', async () => {
+  const res = await payloadToQuads(transformEvent('gemeente', { vanId: ID + 'gemeente/23024', naarId: ID + 'gemeente/23106' }));
+  assert.deepStrictEqual(res.dropped, []);
+  assert.deepStrictEqual(pairs(res, 'vanId').map((o) => [o.termType, o.value]), [['NamedNode', ID + 'gemeente/23024']]);
+  assert.deepStrictEqual(pairs(res, 'naarId').map((o) => o.value), [ID + 'gemeente/23106']);
+});
+
+test('straatnaam transform: each of naarIds becomes a cf:naarId IRI', async () => {
+  const res = await payloadToQuads(transformEvent('straatnaam', {
+    vanId: ID + 'straatnaam/76428', naarIds: [ID + 'straatnaam/236669', ID + 'straatnaam/236670'], nisCodes: ['46003', '46030'],
+  }));
+  assert.deepStrictEqual(res.dropped, []);
+  assert.deepStrictEqual(pairs(res, 'naarId').map((o) => o.value).sort(), [ID + 'straatnaam/236669', ID + 'straatnaam/236670']);
+  assert.ok(pairs(res, 'naarId').every((o) => o.termType === 'NamedNode'));
+  assert.strictEqual(pairs(res, 'nisCodes').length, 2);
+});
+
+test('adres transform: transformaties become nodes with a vanId and naarId IRI each', async () => {
+  const res = await payloadToQuads(transformEvent('adres', {
+    transformaties: [{ vanId: ID + 'adres/26', naarId: ID + 'adres/27' }, { vanId: ID + 'adres/27', naarId: ID + 'adres/30' }],
+    nisCodes: ['44021'],
+  }));
+  assert.deepStrictEqual(res.dropped, []);
+  const nodes = pairs(res, 'transformaties');
+  assert.strictEqual(nodes.length, 2);
+  const pair = (node) => ['vanId', 'naarId'].map((p) => res.quads.find((q) => q.subject.equals(node) && q.predicate.value === CF + p).object.value);
+  assert.deepStrictEqual(nodes.map(pair).sort(), [[ID + 'adres/26', ID + 'adres/27'], [ID + 'adres/27', ID + 'adres/30']]);
+});
+
+test('the production schema URLs map to the same context', async () => {
+  const res = await payloadToQuads({
+    dataschema: 'https://docs.basisregisters.vlaanderen.be/schemas/feeds/wijzigingen/gemeente/2026-01-21/gemeente-transform.json',
+    data: { vanId: ID + 'gemeente/23024', naarId: ID + 'gemeente/23106' },
+  });
+  assert.match(res.context, /wijzigingen-payload\.jsonld$/);
+  assert.strictEqual(pairs(res, 'vanId').length, 1);
+});

@@ -18,13 +18,11 @@
       "@id": "cf:corrigeert",
       "@context": { "id": "cf:corrigeertId", "time": "cf:corrigeertVersieId" }
     },
-    "transformatie": {
-      "@id": "cf:transformatie",
-      "@context": {
-        "vanId": { "@id": "cf:vanId", "@type": "@id" },
-        "naarId": { "@id": "cf:naarId", "@type": "@id" }
-      }
-    },
+    "vanId": { "@id": "cf:vanId", "@type": "@id" },
+    "naarId": { "@id": "cf:naarId", "@type": "@id" },
+    "naarIds": { "@id": "cf:naarId", "@type": "@id", "@container": "@set" },
+    "transformatie": "cf:transformatie",
+    "transformaties": { "@id": "cf:transformaties", "@container": "@set" },
     "attributen": {
       "@id": "cf:attributen",
       "@container": "@set",
