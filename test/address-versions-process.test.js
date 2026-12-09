@@ -597,6 +597,26 @@ test('correction.transform without objectId', async () => {
   assert.strictEqual(result.skipped, 1);
 });
 
+test('a plain address transform (no objectId, no subject) is skipped and marked processed', async () => {
+  const [e] = await withAdresRdf([
+    {
+      specversion: '1.0',
+      id: '7004',
+      time: CORRECTION_TIME,
+      type: 'basisregisters.address.transform.v1',
+      dataschema: 'https://example.test/schemas/adres-transform.json',
+      data: {
+        transformaties: [{ vanId: 'https://data.vlaanderen.be/id/adres/4711', naarId: 'https://data.vlaanderen.be/id/adres/4712' }],
+        nisCodes: ['44021'],
+      },
+    },
+  ]);
+  const { store, runId, result } = await run([e]);
+  assert.deepStrictEqual(store.reports(runId).map((r) => [r.kind, r.ceId]), [['transform-skipped', '7004']]);
+  assert.strictEqual(store.isProcessed(7004), true);
+  assert.strictEqual(result.skipped, 1);
+});
+
 test('correction without versieId uses ce:time', async () => {
   const { versieId, ...noVersieId } = correction(7004).data;
   const events = await withAdresRdf([created, correction(7004, {}, { data: noVersieId })]);

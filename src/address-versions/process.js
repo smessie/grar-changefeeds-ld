@@ -51,8 +51,8 @@ function inspect(rdfEvent) {
     };
   }
   const { ceId: envelopeId, type, dataschema } = readEnvelope(rdfEvent);
-  // A correction.transform carries no objectId: skip it before reading the address fields.
-  if (isCorrection(type) && kindOf(type) === 'transform') {
+  // A transform (plain or correction) carries no objectId: skip it before reading the address fields.
+  if (kindOf(type) === 'transform') {
     return {
       final: true,
       ceId: envelopeId,
