@@ -7,6 +7,9 @@ input:
   name: Ldio:CloudEventsHttpIn
   config:
     url: http://host.docker.internal:8090/adressen
+    # The envelope context is set here instead of taken from a Link header: the CloudEvents context PURI on w3id.org
+    # is not available (yet), so the feed carries no usable Link header. This file maps `data` as @json.
+    envelope-context: /ldio/contexts/envelope.jsonld
     start-page: 1
     interval: PT10S
     state: postgres

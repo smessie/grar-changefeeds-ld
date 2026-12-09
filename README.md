@@ -440,6 +440,10 @@ The first serves pages from local event files (sorted by `id`); the second forwa
 versions to a local OpenLDES LDES Server, event stream `adresversies` (version ingestion, `ldes:versionOfPath
 dcterms:isVersionOf`, `ldes:timestampPath prov:generatedAtTime`) with a paginated view `paged`.
 
+[`ldio/TRANSFORMATION.md`](ldio/TRANSFORMATION.md) follows one real event through every step, from the feed to the member.
+The envelope context is the `envelope-context` of the input ([`contexts/envelope.jsonld`](contexts/envelope.jsonld)), not a
+`Link` header: the CloudEvents context PURI on w3id.org is not available.
+
 ```
 bash ldio/build-ldio-image.sh                       # ldio-local:dev from ../Linked-Data-Interactions (never pushed)
 npm run simulate-feed -- --fixtures fixtures/adres-events.json   # or: -- --proxy adressen
