@@ -22,6 +22,7 @@ export function createFeedServer({
   pageSize = 100,
   contextPath = '/contexts/envelope.jsonld',
   port = 8090,
+  link = true,
   apiKey,
   fetchUpstream: upstream = fetchUpstream,
 }) {
@@ -63,7 +64,8 @@ export function createFeedServer({
       if (up.status === 304) body = '';
     }
     etag ??= `"${createHash('sha256').update(body).digest('hex').slice(0, 32)}"`;
-    const out = { 'Content-Type': CONTENT_TYPE, ETag: etag, Link: linkFor(req) };
+    const out = { 'Content-Type': CONTENT_TYPE, ETag: etag };
+    if (link) out.Link = linkFor(req);
     if (complete !== undefined) out['X-Page-Complete'] = complete;
     if (req.headers['if-none-match'] === etag) {
       res.writeHead(304, out);
@@ -92,6 +94,7 @@ export function createFeedServer({
 const USAGE = `Usage:
   npm run simulate-feed -- --fixtures <events.json>... [--port 8090] [--page-size 100] [--feed adressen]
   npm run simulate-feed -- --proxy <feed> [--port 8090]      (needs GRAR_API_KEY)
+  --no-link: no Link header, as the feed is today (the pipeline must set its envelope-context).
 Listens on 127.0.0.1 only.`;
 
 function main(argv) {
@@ -104,6 +107,8 @@ function main(argv) {
     return value;
   };
   try {
+    const noLink = args.indexOf('--no-link');
+    if (noLink !== -1) args.splice(noLink, 1);
     const port = Number(take('--port') ?? 8090);
     const pageSize = Number(take('--page-size') ?? 100);
     const proxy = take('--proxy');
@@ -114,11 +119,11 @@ function main(argv) {
     if (proxy) {
       if (!process.env.GRAR_API_KEY) throw new Error('GRAR_API_KEY is not set; put it in .env or export it to use --proxy');
       feed = proxy;
-      options = { mode: 'proxy', feed, port, apiKey: process.env.GRAR_API_KEY };
+      options = { mode: 'proxy', feed, port, link: noLink === -1, apiKey: process.env.GRAR_API_KEY };
     } else if (fixtureIdx !== -1) {
       const files = args.slice(fixtureIdx + 1).filter((a) => !a.startsWith('--'));
       if (!files.length) throw new Error('--fixtures needs at least one file');
-      options = { mode: 'fixtures', fixtures: files, feed, pageSize, port };
+      options = { mode: 'fixtures', fixtures: files, feed, pageSize, port, link: noLink === -1 };
     } else {
       throw new Error('give --fixtures or --proxy');
     }

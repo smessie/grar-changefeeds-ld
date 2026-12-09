@@ -429,6 +429,7 @@ A `--db` file made by the JSON version is refused, with the message to start a f
 ```
 npm run simulate-feed -- --fixtures fixtures/adres-events.json [--port 8090] [--page-size 100]
 npm run simulate-feed -- --proxy adressen [--port 8090]
+npm run simulate-feed -- --fixtures fixtures/adres-events.json --no-link   # no Link header, as the feed is today
 ```
 
 The first serves pages from local event files (sorted by `id`); the second forwards to the staging feed with `GRAR_API_KEY` and adds the `Link` header. Pages are at `/<feed>?pagina=N`. The `Link` URL uses the `Host` of the request, so a container can reach it as `host.docker.internal:8090`. The simulator only listens on `127.0.0.1`.
@@ -500,7 +501,13 @@ about 59 events/s, 35 pages/minute**. The rate falls as the state grows: about 6
 first 30 s, 22 pages/min (≈37 events/s) in the last, with about 37,000 objects in the state. At the end (page 419,
 ≈41,800 events) the LDES Server held 41,814 members; LDIO logged no warning or error. On sampled pages (1, 50, 200,
 400) every member had one IRI subject, single-use blank nodes, an `xsd:dateTime` timestamp and one `adres:positie`.
-At this rate a full replay of the feed takes hours to days; batching or transactions are a follow-up.
+The slowdown came from the state store, which kept every object it had seen in Hibernate's persistence context.
+After that fix (LDI `feat/cloudevents-change-feeds` @ 47396be5) an 8-minute run on the same feed stayed flat at **about
+84 pages/min (≈140 events/s) from 13,000 to 65,000 objects**: 647 pages and 64,680 objects in 8 minutes, with no error.
+At that rate a full replay of the feed (~59,000 pages) takes about 12 hours.
+
+With `--no-link` the simulator sends no `Link` header, as the feed is today. On `fixtures/adres-events.json` the pipeline
+then gives the same golden member through its `envelope-context` alone (`node ldio/compare.js` exits 0).
 
 ## Layout
 

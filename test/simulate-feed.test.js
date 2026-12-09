@@ -102,3 +102,13 @@ test('proxy mode forwards the key upstream and copies status, body and headers',
     assert.strictEqual((await fetch(`${s.base}/gebouwen?pagina=1`)).status, 400);
   } finally { s.close(); }
 });
+
+test('link: false sends no Link header (the feed as it is today)', async () => {
+  const s = await start({ ...opts, link: false });
+  try {
+    const p1 = await fetch(`${s.base}/adressen?pagina=1`);
+    assert.strictEqual(p1.status, 200);
+    assert.strictEqual(p1.headers.get('link'), null);
+    assert.ok(p1.headers.get('etag'));
+  } finally { s.close(); }
+});
