@@ -443,7 +443,7 @@ dcterms:isVersionOf`, `ldes:timestampPath prov:generatedAtTime`) with a paginate
 
 [`ldio/TRANSFORMATION.md`](ldio/TRANSFORMATION.md) follows one real event through every step, from the feed to the member.
 The envelope context is the `envelope-context` of the input ([`contexts/envelope.jsonld`](contexts/envelope.jsonld)), not a
-`Link` header: the CloudEvents context PURI on w3id.org is not available.
+`Link` header: the CloudEvents context PURI on w3id.org is not available yet.
 
 ```
 bash ldio/build-ldio-image.sh                       # ldio-local:dev from ../Linked-Data-Interactions (never pushed)
