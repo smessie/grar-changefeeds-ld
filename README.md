@@ -469,7 +469,9 @@ that has position attributes; `sparql/adres.rq` maps the `cf:<naam>` attributes 
 (`generiek:GeografischePositie`), types the version `adres:Adres` (a tombstone stays `as:Tombstone` with `as:deleted`
 and gets `as:formerType adres:Adres`), adds `generiek:naamruimte` (the object IRI without its last segment) and keeps
 `dcterms:isVersionOf`, `prov:generatedAtTime`, `prov:wasRevisionOf`, `generiek:versieIdentificator`,
-`generiek:lokaleIdentificator` and `ce:id`. The anchor step is needed because a CONSTRUCT template blank node (and
+`generiek:lokaleIdentificator` and `ce:id`. Every attribute value is checked against the value kind of its `MAPPING`
+row (string, boolean, http(s) IRI, or an `sf:Point` with one `geo:gmlLiteral`); a value of the wrong kind is left out
+of the member, where the prototype keeps the previous value and reports `invalid-value`. The anchor step is needed because a CONSTRUCT template blank node (and
 `BNODE(...)`) is new for every solution: one query gave one position node per attribute.
 
 **Check.** `ldio/compare.js` reads every page of the view, compares each member (version IRI) with the golden member

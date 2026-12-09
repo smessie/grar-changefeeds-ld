@@ -1,6 +1,11 @@
 # Step 2 of 2: maps one version from Ldio:ChangeEventVersionCreator (attributes as cf:<naam> predicates) to the
 # member shape of the prototype (src/address-versions/member.js, mapping.js): an adres:Adres, or a tombstone, with the
 # position attributes on one adres:positie blank node (the anchor added by adres-positie-anker.rq).
+# Every attribute value is checked against the value kind of its MAPPING row (`expect`): a string or boolean is a
+# literal of exactly that datatype (no language tag), an IRI is an http(s) IRI without characters that are unsafe in
+# a member, and a geometry is an sf:Point with exactly one geo:asGML literal of datatype geo:gmlLiteral. A value of
+# the wrong kind is left out of the member. (The prototype keeps the previous value and reports `invalid-value`; the
+# version creator has already stored the new value, so this query can only leave it out.)
 PREFIX rdf:      <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX adres:    <https://data.vlaanderen.be/ns/adres#>
 PREFIX generiek: <https://data.vlaanderen.be/ns/generiek#>
@@ -10,6 +15,9 @@ PREFIX prov:     <http://www.w3.org/ns/prov#>
 PREFIX as:       <https://www.w3.org/ns/activitystreams#>
 PREFIX ce:       <https://w3id.org/cloudevents#>
 PREFIX cf:       <https://implementatie.data.vlaanderen.be/ns/basisregisters/changefeeds#>
+PREFIX xsd:      <http://www.w3.org/2001/XMLSchema#>
+PREFIX sf:       <http://www.opengis.net/ont/sf#>
+PREFIX geo:      <http://www.opengis.net/ont/geosparql#>
 
 CONSTRUCT {
   ?v rdf:type ?type ;
@@ -45,32 +53,50 @@ WHERE {
   BIND(IF(BOUND(?deleted), as:Tombstone, adres:Adres) AS ?type)
   {
     # The MAPPING of src/address-versions/mapping.js, attributes on the address.
-    VALUES (?attribute ?addressPredicate) {
-      (cf:huisnummer         adres:huisnummer)
-      (cf:busnummer          adres:Adresvoorstelling.busnummer)
-      (cf:status             adres:Adres.status)
-      (cf:heeftStraatnaam    adres:heeftStraatnaam)
-      (cf:heeftPostinfo      adres:heeftPostinfo)
-      (cf:officieelToegekend adres:officieelToegekend)
+    VALUES (?attribute ?addressPredicate ?kind) {
+      (cf:huisnummer         adres:huisnummer                  "string")
+      (cf:busnummer          adres:Adresvoorstelling.busnummer "string")
+      (cf:status             adres:Adres.status                "iri")
+      (cf:heeftStraatnaam    adres:heeftStraatnaam             "iri")
+      (cf:heeftPostinfo      adres:heeftPostinfo               "iri")
+      (cf:officieelToegekend adres:officieelToegekend          "boolean")
     }
     ?v ?attribute ?addressValue .
+    FILTER(
+      (?kind = "string"  && isLiteral(?addressValue) && LANG(?addressValue) = ""
+                         && DATATYPE(?addressValue) = xsd:string) ||
+      (?kind = "boolean" && isLiteral(?addressValue) && DATATYPE(?addressValue) = xsd:boolean) ||
+      (?kind = "iri"     && isIRI(?addressValue)
+                         && REGEX(STR(?addressValue), "^https?://[^<>\"{}|^`\\\\\\s]+$"))
+    )
   }
   UNION
   {
     # Attributes on the position, all on the one anchor node of the version.
-    VALUES (?attribute ?positionPredicate) {
-      (cf:positie.methode      generiek:methode)
-      (cf:positie.specificatie generiek:specificatie)
-      (cf:positie.geometrie    locn:geometry)
+    VALUES (?attribute ?positionPredicate ?kind) {
+      (cf:positie.methode      generiek:methode      "iri")
+      (cf:positie.specificatie generiek:specificatie "iri")
+      (cf:positie.geometrie    locn:geometry         "point")
     }
     ?v ?attribute ?positionValue ;
        <urn:x-grar-changefeeds-ld:positie> ?pos .
+    FILTER(
+      (?kind = "iri"   && isIRI(?positionValue)
+                       && REGEX(STR(?positionValue), "^https?://[^<>\"{}|^`\\\\\\s]+$")) ||
+      (?kind = "point" && isBlank(?positionValue) && EXISTS { ?positionValue rdf:type sf:Point }
+                       && NOT EXISTS { ?positionValue geo:asGML ?g1, ?g2 FILTER(!sameTerm(?g1, ?g2)) }
+                       && EXISTS { ?positionValue geo:asGML ?gml
+                                   FILTER(isLiteral(?gml) && DATATYPE(?gml) = geo:gmlLiteral) })
+    )
   }
   UNION
   {
-    # The geometries (sf:Point with geo:asGML), copied as they are.
+    # The geometries (sf:Point with geo:asGML), copied as they are, when they pass the "point" check above.
     ?v cf:positie.geometrie ?geometry .
     ?geometry ?geometryPredicate ?geometryValue .
+    FILTER(isBlank(?geometry) && EXISTS { ?geometry rdf:type sf:Point }
+           && NOT EXISTS { ?geometry geo:asGML ?g1, ?g2 FILTER(!sameTerm(?g1, ?g2)) }
+           && EXISTS { ?geometry geo:asGML ?gml FILTER(isLiteral(?gml) && DATATYPE(?gml) = geo:gmlLiteral) })
   }
   UNION
   {
