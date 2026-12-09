@@ -1,0 +1,45 @@
+# Feed B for addresses: CloudEvents pages -> payload RDF -> full versions -> OSLO (SPARQL) -> LDES Server.
+# Literal values: in this setup ${VAR:default} placeholders reached the components unresolved (seen in
+# Hibernate's settings), so local test values are written out.
+name: feed-b-adressen
+description: "GRAR address change feed to OSLO address versions in an LDES Server"
+input:
+  name: Ldio:CloudEventsHttpIn
+  config:
+    url: http://host.docker.internal:8090/adressen
+    start-page: 1
+    interval: PT10S
+    state: postgres
+    keep-state: true
+    postgres:
+      url: jdbc:postgresql://postgres:5432/ldio
+      username: ldio
+      password: ldio
+transformers:
+  - name: Ldio:CloudEventsPayloadParser
+    config:
+      payload-contexts.0.dataschema: https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json
+      payload-contexts.0.context: /ldio/contexts/wijzigingen-payload.jsonld
+      payload-contexts.1.dataschema: https://docs.basisregisters.vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json
+      payload-contexts.1.context: /ldio/contexts/wijzigingen-payload.jsonld
+  - name: Ldio:ChangeEventVersionCreator
+    config:
+      state: postgres
+      keep-state: true
+      postgres:
+        url: jdbc:postgresql://postgres:5432/ldio
+        username: ldio
+        password: ldio
+  # Ldio:SparqlConstructTransformer is the registered name of the component the docs call SparqlConstruct.
+  - name: Ldio:SparqlConstructTransformer
+    config:
+      query: /ldio/sparql/adres-positie-anker.rq
+      infer: true
+  - name: Ldio:SparqlConstructTransformer
+    config:
+      query: /ldio/sparql/adres.rq
+outputs:
+  - name: Ldio:HttpOut
+    config:
+      endpoint: http://ldes-server:8080/adresversies
+      continueOnFail: false

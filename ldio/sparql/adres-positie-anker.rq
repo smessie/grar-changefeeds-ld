@@ -1,0 +1,15 @@
+# Step 1 of 2 (with infer: true, so the version is kept): adds one blank node per version that has position
+# attributes, as the anchor for the adres:positie node of adres.rq. A blank node in a CONSTRUCT template (and
+# BNODE(...)) is new for every solution, so adres.rq could not otherwise put the method, the specification and
+# every geometry on one position node; a blank node that is already in the data keeps its identity.
+PREFIX dcterms: <http://purl.org/dc/terms/>
+PREFIX cf:      <https://implementatie.data.vlaanderen.be/ns/basisregisters/changefeeds#>
+
+CONSTRUCT { ?v <urn:x-grar-changefeeds-ld:positie> [] }
+WHERE {
+  ?v dcterms:isVersionOf ?object .
+  FILTER EXISTS {
+    VALUES ?attribute { cf:positie.methode cf:positie.specificatie cf:positie.geometrie }
+    ?v ?attribute ?value .
+  }
+}

@@ -433,6 +433,61 @@ npm run simulate-feed -- --proxy adressen [--port 8090]
 
 The first serves pages from local event files (sorted by `id`); the second forwards to the staging feed with `GRAR_API_KEY` and adds the `Link` header. Pages are at `/<feed>?pagina=N`. The `Link` URL uses the `Host` of the request, so a container can reach it as `host.docker.internal:8090`. The simulator only listens on `127.0.0.1`.
 
+## Feed B in LDIO
+
+`ldio/` runs feed B for addresses with the generic LDIO components (`Ldio:CloudEventsHttpIn` →
+`Ldio:CloudEventsPayloadParser` → `Ldio:ChangeEventVersionCreator` → SPARQL → `Ldio:HttpOut`) and publishes the
+versions to a local OpenLDES LDES Server, event stream `adresversies` (version ingestion, `ldes:versionOfPath
+dcterms:isVersionOf`, `ldes:timestampPath prov:generatedAtTime`) with a paginated view `paged`.
+
+```
+bash ldio/build-ldio-image.sh                       # ldio-local:dev from ../Linked-Data-Interactions (never pushed)
+npm run simulate-feed -- --fixtures fixtures/adres-events.json   # or: -- --proxy adressen
+docker compose -f ldio/docker-compose.yml up -d     # Postgres, LDES Server, ldes-init (event stream + view), LDIO
+docker compose -f ldio/docker-compose.yml logs -f ldio
+node ldio/compare.js                                # members vs test/golden/adres-events.nt
+docker compose -f ldio/docker-compose.yml down -v
+```
+
+- `build-ldio-image.sh` copies the monorepo's working tree (without `.git` and `target/`) to `~/.cache/ldio-local-build`
+  and packages it there with Maven in Docker: in a cloud-synced folder (iCloud "Documents") the jar plugin fails on the
+  bind mount with "Resource deadlock avoided".
+- The LDES Server image is `openldes/ldes-server:4.2.3`: no 3.5.x release tag of it exists. Fetch, ingest and admin
+  share port 8080 (`http://localhost:8080`); LDIO is on `localhost:8081`. LDIO's state (cursor and object states) is in
+  its own database `ldio` in the same Postgres, with `keep-state: true`.
+- The simulator listens on `127.0.0.1` only; Docker Desktop for Mac reaches it as `host.docker.internal:8090`.
+- `ldes-init` (the same `ldio/init-ldes-server.sh`, also usable by hand) creates the event stream before LDIO starts.
+  This matters: `Ldio:ChangeEventVersionCreator` saves an object's state when it emits the version, so when the output
+  then fails (e.g. a 404 because the stream does not exist yet), the input reads the page again but the version
+  creator skips the event as a replay, and that version never reaches the server.
+- The pipeline values are written out: `${VAR:default}` placeholders reached the components unresolved in this setup.
+  The SPARQL component is registered as `Ldio:SparqlConstructTransformer`.
+
+**Mapping.** Two SPARQL steps. `sparql/adres-positie-anker.rq` (with `infer: true`) adds one blank node to a version
+that has position attributes; `sparql/adres.rq` maps the `cf:<naam>` attributes with the `MAPPING` of
+`src/address-versions/mapping.js`, puts the method, specification and every geometry on that one `adres:positie` node
+(`generiek:GeografischePositie`), types the version `adres:Adres` (a tombstone stays `as:Tombstone` with `as:deleted`
+and gets `as:formerType adres:Adres`), adds `generiek:naamruimte` (the object IRI without its last segment) and keeps
+`dcterms:isVersionOf`, `prov:generatedAtTime`, `prov:wasRevisionOf`, `generiek:versieIdentificator`,
+`generiek:lokaleIdentificator` and `ce:id`. The anchor step is needed because a CONSTRUCT template blank node (and
+`BNODE(...)`) is new for every solution: one query gave one position node per attribute.
+
+**Check.** `ldio/compare.js` reads every page of the view, compares each member (version IRI) with the golden member
+up to blank node labels (RDF canonicalisation), checks that each member has one IRI subject, blank nodes referenced
+once and an `xsd:dateTime` timestamp, and exits 1 on anything else than these intended differences:
+
+- `cf:basisregisterseventtype` is not produced: it is a GRAR envelope extension, and the generic components carry
+  nothing from it;
+- the golden file's event stream description and `tree:member` triples are not member content (the LDES Server
+  publishes its own).
+
+Status on 9/12/2026: on `fixtures/adres-events.json` the LDES Server holds **no** member: the payload parser refuses
+every payload that contains a JSON-LD keyword, and GRAR's geometries are `{"@type": "Punt", "gml": …}`, so the create
+(and every event with a geometry) passes without payload and the version creator emits nothing. With a local
+workaround (the geometries' `@type` renamed to `type` and the payload context aliasing `type` to `@type`, not
+committed) the one member equals the golden member except the intended differences. The replay rate on staging is not
+measured yet: with this limitation almost every address create would be dropped.
+
 ## Layout
 
 ```
@@ -446,6 +501,7 @@ src/address-versions/   state store (SQLite, N-Triples), event fields (RDF acces
 test/       node:test suites for envelope, payload, discovery, fetching and CLI, and for address versions
             (rules, members, store, processing, export, verification and CLI)
 fixtures/   real staging events (address feed), synthetic edge cases, and a copy of GRAR's address schema
+ldio/       feed B in LDIO: docker-compose.yml, pipelines/, sparql/, eventstream/, image build, init and compare scripts
 ```
 
 ## Status

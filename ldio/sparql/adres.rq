@@ -1,0 +1,80 @@
+# Step 2 of 2: maps one version from Ldio:ChangeEventVersionCreator (attributes as cf:<naam> predicates) to the
+# member shape of the prototype (src/address-versions/member.js, mapping.js): an adres:Adres, or a tombstone, with the
+# position attributes on one adres:positie blank node (the anchor added by adres-positie-anker.rq).
+PREFIX rdf:      <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX adres:    <https://data.vlaanderen.be/ns/adres#>
+PREFIX generiek: <https://data.vlaanderen.be/ns/generiek#>
+PREFIX locn:     <https://www.w3.org/ns/locn#>
+PREFIX dcterms:  <http://purl.org/dc/terms/>
+PREFIX prov:     <http://www.w3.org/ns/prov#>
+PREFIX as:       <https://www.w3.org/ns/activitystreams#>
+PREFIX ce:       <https://w3id.org/cloudevents#>
+PREFIX cf:       <https://implementatie.data.vlaanderen.be/ns/basisregisters/changefeeds#>
+
+CONSTRUCT {
+  ?v rdf:type ?type ;
+     as:formerType ?formerType ;
+     as:deleted ?deleted ;
+     dcterms:isVersionOf ?object ;
+     prov:generatedAtTime ?time ;
+     prov:wasRevisionOf ?revisionOf ;
+     generiek:versieIdentificator ?versieId ;
+     generiek:lokaleIdentificator ?objectId ;
+     generiek:naamruimte ?naamruimte ;
+     ce:id ?eventId ;
+     ?addressPredicate ?addressValue ;
+     adres:positie ?pos .
+  ?pos rdf:type generiek:GeografischePositie ;
+       ?positionPredicate ?positionValue .
+  ?geometry ?geometryPredicate ?geometryValue .
+}
+WHERE {
+  ?v dcterms:isVersionOf ?object ;
+     prov:generatedAtTime ?time ;
+     generiek:versieIdentificator ?versieId ;
+     generiek:lokaleIdentificator ?objectId ;
+     ce:id ?eventId .
+  # The namespace is the object IRI without its last segment (object IRI = namespace + "/" + object id).
+  BIND(REPLACE(STR(?object), "/[^/]*$", "") AS ?naamruimte)
+  OPTIONAL { ?v prov:wasRevisionOf ?revisionOf }
+  OPTIONAL {
+    ?v rdf:type as:Tombstone ;
+       as:deleted ?deleted .
+    BIND(adres:Adres AS ?formerType)
+  }
+  BIND(IF(BOUND(?deleted), as:Tombstone, adres:Adres) AS ?type)
+  {
+    # The MAPPING of src/address-versions/mapping.js, attributes on the address.
+    VALUES (?attribute ?addressPredicate) {
+      (cf:huisnummer         adres:huisnummer)
+      (cf:busnummer          adres:Adresvoorstelling.busnummer)
+      (cf:status             adres:Adres.status)
+      (cf:heeftStraatnaam    adres:heeftStraatnaam)
+      (cf:heeftPostinfo      adres:heeftPostinfo)
+      (cf:officieelToegekend adres:officieelToegekend)
+    }
+    ?v ?attribute ?addressValue .
+  }
+  UNION
+  {
+    # Attributes on the position, all on the one anchor node of the version.
+    VALUES (?attribute ?positionPredicate) {
+      (cf:positie.methode      generiek:methode)
+      (cf:positie.specificatie generiek:specificatie)
+      (cf:positie.geometrie    locn:geometry)
+    }
+    ?v ?attribute ?positionValue ;
+       <urn:x-grar-changefeeds-ld:positie> ?pos .
+  }
+  UNION
+  {
+    # The geometries (sf:Point with geo:asGML), copied as they are.
+    ?v cf:positie.geometrie ?geometry .
+    ?geometry ?geometryPredicate ?geometryValue .
+  }
+  UNION
+  {
+    # Keeps a version without mapped attributes (e.g. a tombstone).
+    BIND(true AS ?versionOnly)
+  }
+}

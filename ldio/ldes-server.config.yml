@@ -1,0 +1,12 @@
+# LDES Server config, mounted at /config/application.yml. Fetch, ingest and admin share port 8080.
+ldes-server:
+  host-name: "http://localhost:8080"
+  use-relative-url: true
+management:
+  tracing:
+    enabled: false
+spring:
+  datasource:
+    url: jdbc:postgresql://postgres:5432/ldes
+    username: ldes
+    password: ldes

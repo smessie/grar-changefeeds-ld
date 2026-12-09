@@ -1,0 +1,10 @@
+@prefix tree: <https://w3id.org/tree#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix view: <http://localhost:8080/adresversies/> .
+
+# A paginated view without fragmentation, so the members can be read back (ldio/compare.js).
+view:paged tree:viewDescription [
+    a tree:FragmentationStrategy ;
+    tree:fragmentationStrategy () ;
+    tree:pageSize "100"^^xsd:int
+] .

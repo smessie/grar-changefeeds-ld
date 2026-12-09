@@ -1,0 +1,8 @@
+# LDIO application config, mounted at /ldio/application.yml: pipelines are read from /ldio/pipelines.
+orchestrator:
+  directory: /ldio/pipelines
+server:
+  port: 8080
+logging:
+  level:
+    org.openldes: INFO

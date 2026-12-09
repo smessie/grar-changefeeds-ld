@@ -1,0 +1,61 @@
+# Feed B in LDIO: Postgres, an OpenLDES LDES Server and LDIO (image ldio-local:dev, built by build-ldio-image.sh).
+# The feed simulator runs on the host (npm run simulate-feed) and is reached at host.docker.internal:8090.
+# Local test credentials only.
+name: grar-feed-b
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ldes
+      POSTGRES_PASSWORD: ldes
+      POSTGRES_DB: ldes
+    volumes:
+      - ./postgres-init.sql:/docker-entrypoint-initdb.d/10-ldio.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ldes -d ldes"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  ldes-server:
+    # No 3.5.x release tag exists for openldes/ldes-server (only 4.x); 4.2.3 is the version of the reference clone.
+    image: openldes/ldes-server:4.2.3
+    environment:
+      SPRING_CONFIG_LOCATION: /config/
+      MANAGEMENT_TRACING_ENABLED: "false"
+    volumes:
+      - ./ldes-server.config.yml:/config/application.yml:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Creates the event stream before LDIO starts: a version that LDIO cannot deliver is not offered again
+  # (see README "Feed B in LDIO"), so the stream must exist before the first page is read.
+  ldes-init:
+    image: curlimages/curl:8.11.1
+    entrypoint: ["sh", "/init/init-ldes-server.sh", "http://ldes-server:8080"]
+    volumes:
+      - ./init-ldes-server.sh:/init/init-ldes-server.sh:ro
+      - ./eventstream:/init/eventstream:ro
+    depends_on:
+      ldes-server:
+        condition: service_started
+
+  ldio:
+    image: ldio-local:dev
+    volumes:
+      - ./application.yml:/ldio/application.yml:ro
+      - ./pipelines:/ldio/pipelines
+      - ./sparql:/ldio/sparql:ro
+      - ../contexts:/ldio/contexts:ro
+    ports:
+      - "127.0.0.1:8081:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ldes-init:
+        condition: service_completed_successfully
