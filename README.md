@@ -491,6 +491,10 @@ has an `xsd:dateTime` timestamp (one IRI subject per member is what the LDES Ser
 Result on 9/12/2026 (LDI `feat/cloudevents-change-feeds` @ 7f1d4001): on `fixtures/adres-events.json` the LDES Server
 holds the one version the golden file has (the delete and the update are on unknown objects), and `node ldio/compare.js`
 exits 0 with only the intended differences above.
+Also on 9/12/2026 (LDI @ 2bb0d851, `--no-link`, `envelope-context` only), `node ldio/compare.js --golden <file>` exits 0
+with only the intended differences for `fixtures/staging-adres-200357-history.json` (1 create and 30 updates of one
+address: 31 members) and `fixtures/staging-adressen-pagina-59190.json` (50 members: the creates and the updates on
+addresses created on the page; the other updates and the 24 deletes are on addresses the pipeline has not seen).
 Tombstones and `prov:wasRevisionOf` are in the query, but no golden comparison covers them yet (`adres-events` has
 neither); the replay below only checked the shape of its members.
 
