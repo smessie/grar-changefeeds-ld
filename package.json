@@ -7,7 +7,8 @@
   "scripts": {
     "test": "node --disable-warning=ExperimentalWarning --test",
     "address-versions": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/address-versions.js",
-    "feed": "node --env-file-if-exists=.env src/cli.js"
+    "feed": "node --env-file-if-exists=.env src/cli.js",
+    "simulate-feed": "node --env-file-if-exists=.env src/simulate-feed.js"
   },
   "dependencies": {
     "jsonld": "^9.0.0",

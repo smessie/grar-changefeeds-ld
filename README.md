@@ -422,6 +422,17 @@ This changes the report counts in three cases:
 
 A `--db` file made by the JSON version is refused, with the message to start a fresh one.
 
+## Feed simulator
+
+`src/simulate-feed.js` serves a simulated change feed with the headers GRAR is expected to add, so a pipeline (for example LDIO) can be tested against it before GRAR has them: `Link` (to the envelope JSON-LD context, served at `/contexts/envelope.jsonld`), `X-Page-Complete` and a strong `ETag` (with `304` on a matching `If-None-Match`).
+
+```
+npm run simulate-feed -- --fixtures fixtures/adres-events.json [--port 8090] [--page-size 100]
+npm run simulate-feed -- --proxy adressen [--port 8090]
+```
+
+The first serves pages from local event files (sorted by `id`); the second forwards to the staging feed with `GRAR_API_KEY` and adds the `Link` header. Pages are at `/<feed>?pagina=N`. The `Link` URL uses the `Host` of the request, so a container can reach it as `host.docker.internal:8090`. The simulator only listens on `127.0.0.1`.
+
 ## Layout
 
 ```
