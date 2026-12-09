@@ -452,16 +452,16 @@ docker compose -f ldio/docker-compose.yml down -v
 - `build-ldio-image.sh` copies the monorepo's working tree (without `.git` and `target/`) to `~/.cache/ldio-local-build`
   and packages it there with Maven in Docker: in a cloud-synced folder (iCloud "Documents") the jar plugin fails on the
   bind mount with "Resource deadlock avoided".
-- The LDES Server image is `openldes/ldes-server:4.2.3`: no 3.5.x release tag of it exists. Fetch, ingest and admin
+- The LDES Server image is `openldes/ldes-server:4.2.3`: no 3.5.x release tag of it exists on Docker Hub (only 4.x, and
+  3.5.x snapshots under the old `ldes/` organisation), and 4.2.3 is the current release. Fetch, ingest and admin
   share port 8080 (`http://localhost:8080`); LDIO is on `localhost:8081`. LDIO's state (cursor and object states) is in
   its own database `ldio` in the same Postgres, with `keep-state: true`.
 - The simulator listens on `127.0.0.1` only; Docker Desktop for Mac reaches it as `host.docker.internal:8090`.
-- `ldes-init` (the same `ldio/init-ldes-server.sh`, also usable by hand) creates the event stream before LDIO starts.
-  This matters: `Ldio:ChangeEventVersionCreator` saves an object's state when it emits the version, so when the output
-  then fails (e.g. a 404 because the stream does not exist yet), the input reads the page again but the version
-  creator skips the event as a replay, and that version never reaches the server.
+- `ldes-init` (the same `ldio/init-ldes-server.sh`, also usable by hand) creates the event stream before LDIO starts,
+  so the first versions are not refused with a 404. (`Ldio:ChangeEventVersionCreator` saves an object's state only
+  after the output accepted the version, so a refused version is retried when the page is read again.)
 - The pipeline values are written out: `${VAR:default}` placeholders reached the components unresolved in this setup.
-  The SPARQL component is registered as `Ldio:SparqlConstructTransformer`.
+- The SPARQL component is registered as `Ldio:SparqlConstructTransformer` (its docs page is titled SparqlConstruct).
 
 **Mapping.** Two SPARQL steps. `sparql/adres-positie-anker.rq` (with `infer: true`) adds one blank node to a version
 that has position attributes; `sparql/adres.rq` maps the `cf:<naam>` attributes with the `MAPPING` of
@@ -481,12 +481,18 @@ once and an `xsd:dateTime` timestamp, and exits 1 on anything else than these in
 - the golden file's event stream description and `tree:member` triples are not member content (the LDES Server
   publishes its own).
 
-Status on 9/12/2026: on `fixtures/adres-events.json` the LDES Server holds **no** member: the payload parser refuses
-every payload that contains a JSON-LD keyword, and GRAR's geometries are `{"@type": "Punt", "gml": …}`, so the create
-(and every event with a geometry) passes without payload and the version creator emits nothing. With a local
-workaround (the geometries' `@type` renamed to `type` and the payload context aliasing `type` to `@type`, not
-committed) the one member equals the golden member except the intended differences. The replay rate on staging is not
-measured yet: with this limitation almost every address create would be dropped.
+Result on 9/12/2026 (LDI `feat/cloudevents-change-feeds` @ 7f1d4001): on `fixtures/adres-events.json` the LDES Server
+holds the one version the golden file has (the delete and the update are on unknown objects), and `node ldio/compare.js`
+exits 0 with only the intended differences above.
+
+**Replay rate (measured, not tuned).** Proxy simulator on the staging `adressen` feed from page 1, the stack above on
+Docker Desktop for Mac, state in Postgres, rate read from LDIO's cursor every 30 s. The 10-minute limit came before
+2000 pages: in 607 s (first to last sample) the cursor went from page 14 to page 371, **357 pages = 35,700 events:
+about 59 events/s, 35 pages/minute**. The rate falls as the state grows: about 62 pages/min (≈100 events/s) in the
+first 30 s, 22 pages/min (≈37 events/s) in the last, with about 37,000 objects in the state. At the end (page 419,
+≈41,800 events) the LDES Server held 41,814 members; LDIO logged no warning or error. On sampled pages (1, 50, 200,
+400) every member had one IRI subject, single-use blank nodes, an `xsd:dateTime` timestamp and one `adres:positie`.
+At this rate a full replay of the feed takes hours to days; batching or transactions are a follow-up.
 
 ## Layout
 
