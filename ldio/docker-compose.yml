@@ -31,8 +31,8 @@ services:
       postgres:
         condition: service_healthy
 
-  # Creates the event stream before LDIO starts: a version that LDIO cannot deliver is not offered again
-  # (see README "Feed B in LDIO"), so the stream must exist before the first page is read.
+  # Creates the event stream before LDIO starts, so the first versions are not refused with a 404 (a refused version
+  # is retried when the page is read again, see README "Feed B in LDIO").
   ldes-init:
     image: curlimages/curl:8.11.1
     entrypoint: ["sh", "/init/init-ldes-server.sh", "http://ldes-server:8080"]
@@ -47,7 +47,7 @@ services:
     image: ldio-local:dev
     volumes:
       - ./application.yml:/ldio/application.yml:ro
-      - ./pipelines:/ldio/pipelines
+      - ./pipelines:/ldio/pipelines:ro
       - ./sparql:/ldio/sparql:ro
       - ../contexts:/ldio/contexts:ro
     ports:

@@ -473,8 +473,8 @@ and gets `as:formerType adres:Adres`), adds `generiek:naamruimte` (the object IR
 `BNODE(...)`) is new for every solution: one query gave one position node per attribute.
 
 **Check.** `ldio/compare.js` reads every page of the view, compares each member (version IRI) with the golden member
-up to blank node labels (RDF canonicalisation), checks that each member has one IRI subject, blank nodes referenced
-once and an `xsd:dateTime` timestamp, and exits 1 on anything else than these intended differences:
+up to blank node labels (RDF canonicalisation), checks that the blank nodes of a member are referenced once and that it
+has an `xsd:dateTime` timestamp (one IRI subject per member is what the LDES Server enforces on ingest), and exits 1 on anything else than these intended differences:
 
 - `cf:basisregisterseventtype` is not produced: it is a GRAR envelope extension, and the generic components carry
   nothing from it;
@@ -484,6 +484,8 @@ once and an `xsd:dateTime` timestamp, and exits 1 on anything else than these in
 Result on 9/12/2026 (LDI `feat/cloudevents-change-feeds` @ 7f1d4001): on `fixtures/adres-events.json` the LDES Server
 holds the one version the golden file has (the delete and the update are on unknown objects), and `node ldio/compare.js`
 exits 0 with only the intended differences above.
+Tombstones and `prov:wasRevisionOf` are in the query, but no golden comparison covers them yet (`adres-events` has
+neither); the replay below only checked the shape of its members.
 
 **Replay rate (measured, not tuned).** Proxy simulator on the staging `adressen` feed from page 1, the stack above on
 Docker Desktop for Mac, state in Postgres, rate read from LDIO's cursor every 30 s. The 10-minute limit came before

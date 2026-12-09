@@ -16,8 +16,12 @@ ldi="$(cd "${LDI_DIR:-$here/../../Linked-Data-Interactions}" && pwd)"
 build="${LDIO_BUILD_DIR:-$HOME/.cache/ldio-local-build}"
 
 echo "LDI monorepo: $ldi ($(git -C "$ldi" rev-parse --abbrev-ref HEAD) @ $(git -C "$ldi" rev-parse --short HEAD))"
+case "$build" in
+  ""|/|"$HOME"|"$HOME/"|"$ldi"|"$ldi/"|"$here"*) echo "Refusing build directory: $build" >&2; exit 1 ;;
+esac
 mkdir -p "$build"
-rsync -a --delete --exclude .git/ --exclude target/ --exclude node_modules/ --exclude '.superpowers/' "$ldi/" "$build/"
+# rsync --delete only ever writes inside $build.
+rsync -a --delete --exclude .git/ --exclude target/ --exclude node_modules/ "$ldi/" "$build/"
 
 docker run --rm -v "$build":/src -v "$HOME/.m2":/root/.m2 -w /src maven:3.9-eclipse-temurin-21 \
   mvn -B -q -DskipTests package
