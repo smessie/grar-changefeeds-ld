@@ -71,6 +71,7 @@ export function createFeedServer({
       res.writeHead(304, out);
       return res.end();
     }
+    console.log(`Served page:${pagina}`);
     res.writeHead(200, out);
     res.end(body);
   }
@@ -92,12 +93,14 @@ export function createFeedServer({
 }
 
 const USAGE = `Usage:
-  npm run simulate-feed -- --fixtures <events.json>... [--port 8090] [--page-size 100] [--feed adressen]
-  npm run simulate-feed -- --proxy <feed> [--port 8090]      (needs GRAR_API_KEY)
+  npm run simulate-feed -- --fixtures <events.json>... [--port 8090] [--page-size 100] [--feed adressen] [--host 127.0.0.1]
+  npm run simulate-feed -- --proxy <feed> [--port 8090] [--host 127.0.0.1]      (needs GRAR_API_KEY)
   --no-link: no Link header, as the feed is today (the pipeline must set its envelope-context).
-Listens on 127.0.0.1 only.`;
+  --host: the address to listen on, default 127.0.0.1. Use 0.0.0.0 only when Docker cannot reach 127.0.0.1 (e.g. WSL):
+          in proxy mode anyone who can reach that address then fetches the feed with your GRAR_API_KEY.`;
 
-function main(argv) {
+// Parses the command line into the server options and the address to listen on.
+export function parseArgs(argv, env = process.env) {
   const args = [...argv];
   const take = (name) => {
     const i = args.indexOf(name);
@@ -106,29 +109,38 @@ function main(argv) {
     if (value === undefined || value.startsWith('--')) throw new Error(`${name} needs a value`);
     return value;
   };
+  const noLink = args.indexOf('--no-link');
+  if (noLink !== -1) args.splice(noLink, 1);
+  const host = take('--host') ?? '127.0.0.1';
+  const port = Number(take('--port') ?? 8090);
+  const pageSize = Number(take('--page-size') ?? 100);
+  const proxy = take('--proxy');
+  const fixtureIdx = args.indexOf('--fixtures');
+  let feed = take('--feed') ?? 'adressen';
+  if (!Number.isInteger(port) || port < 0 || !Number.isInteger(pageSize) || pageSize < 1) throw new Error('--port and --page-size must be integers');
+  let options;
+  if (proxy) {
+    if (!env.GRAR_API_KEY) throw new Error('GRAR_API_KEY is not set; put it in .env or export it to use --proxy');
+    feed = proxy;
+    options = { mode: 'proxy', feed, port, link: noLink === -1, apiKey: env.GRAR_API_KEY };
+  } else if (fixtureIdx !== -1) {
+    const files = args.slice(fixtureIdx + 1).filter((a) => !a.startsWith('--'));
+    if (!files.length) throw new Error('--fixtures needs at least one file');
+    options = { mode: 'fixtures', fixtures: files, feed, pageSize, port, link: noLink === -1 };
+  } else {
+    throw new Error('give --fixtures or --proxy');
+  }
+  return { options, host };
+}
+
+function main(argv) {
   try {
-    const noLink = args.indexOf('--no-link');
-    if (noLink !== -1) args.splice(noLink, 1);
-    const port = Number(take('--port') ?? 8090);
-    const pageSize = Number(take('--page-size') ?? 100);
-    const proxy = take('--proxy');
-    const fixtureIdx = args.indexOf('--fixtures');
-    let feed = take('--feed') ?? 'adressen';
-    if (!Number.isInteger(port) || port < 0 || !Number.isInteger(pageSize) || pageSize < 1) throw new Error('--port and --page-size must be integers');
-    let options;
-    if (proxy) {
-      if (!process.env.GRAR_API_KEY) throw new Error('GRAR_API_KEY is not set; put it in .env or export it to use --proxy');
-      feed = proxy;
-      options = { mode: 'proxy', feed, port, link: noLink === -1, apiKey: process.env.GRAR_API_KEY };
-    } else if (fixtureIdx !== -1) {
-      const files = args.slice(fixtureIdx + 1).filter((a) => !a.startsWith('--'));
-      if (!files.length) throw new Error('--fixtures needs at least one file');
-      options = { mode: 'fixtures', fixtures: files, feed, pageSize, port, link: noLink === -1 };
-    } else {
-      throw new Error('give --fixtures or --proxy');
-    }
-    createFeedServer(options).listen(port, '127.0.0.1', function () {
-      console.log(`Simulating /${feed} on http://127.0.0.1:${this.address().port}/${feed}?pagina=1 (${options.mode})`);
+    const { options, host } = parseArgs(argv);
+    createFeedServer(options).listen(options.port, host, function () {
+      console.log(`Simulating /${options.feed} on http://${host}:${this.address().port}/${options.feed}?pagina=1 (${options.mode})`);
+      if (host !== '127.0.0.1' && host !== 'localhost' && options.mode === 'proxy') {
+        console.warn(`Listening on ${host}: anyone who can reach it fetches the feed with your GRAR_API_KEY.`);
+      }
     });
   } catch (e) {
     console.error(`${e.message}\n${USAGE}`);

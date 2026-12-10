@@ -112,3 +112,14 @@ test('link: false sends no Link header (the feed as it is today)', async () => {
     assert.ok(p1.headers.get('etag'));
   } finally { s.close(); }
 });
+
+test('parseArgs listens on 127.0.0.1 by default and on --host when given', async () => {
+  const { parseArgs } = await import('../src/simulate-feed.js');
+  assert.strictEqual(parseArgs(['--fixtures', fixture]).host, '127.0.0.1');
+  const parsed = parseArgs(['--fixtures', fixture, '--host', '0.0.0.0', '--port', '9000']);
+  assert.strictEqual(parsed.host, '0.0.0.0');
+  assert.strictEqual(parsed.options.port, 9000);
+  assert.deepStrictEqual(parsed.options.fixtures, [fixture]);
+  assert.throws(() => parseArgs(['--fixtures', fixture, '--host']), /--host needs a value/);
+  assert.throws(() => parseArgs(['--proxy', 'adressen'], {}), /GRAR_API_KEY is not set/);
+});
