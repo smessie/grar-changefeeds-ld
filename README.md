@@ -514,7 +514,11 @@ addresses created on the page; the other updates and the 24 deletes are on addre
 On 10/12/2026 (same LDI commit) `fixtures/adres-tombstone.json` (the real create of address 31321111, then a
 synthetic approval and a synthetic delete of that address, ids `99000xx`) gives 3 members equal to the golden members,
 the last one an `as:Tombstone` with `as:deleted` and `as:formerType adres:Adres`; the ldes-client reads it as well.
-`prov:wasRevisionOf` is in the query, but neither the prototype nor LDIO wrote it for these fixtures.
+`prov:wasRevisionOf` is only written for a content correction (`inhoudCorrectie`). On 10/12/2026 (LDI @ 1962febd)
+`fixtures/adres-corrections.json` gives 7 members equal to the golden members, with both `prov:wasRevisionOf` links;
+for that run the pipeline also mapped the fixture's test schema `https://example.test/schemas/adres-correctie.json`
+to `contexts/wijzigingen-payload.jsonld` (a copy of the pipeline, not committed). Before 1962febd LDIO kept the payload
+`versieId` as `generiek:versieIdentificator` of a correction whose IRI uses the event time.
 
 **Replay rate (measured, not tuned).** Proxy simulator on the staging `adressen` feed from page 1, the stack above on
 Docker Desktop for Mac, state in Postgres, rate read from LDIO's cursor every 30 s. The 10-minute limit came before
