@@ -1,0 +1,121 @@
+[
+  {
+    "specversion": "1.0",
+    "id": "5920028",
+    "time": "2026-11-26T16:39:37.7557262+01:00",
+    "type": "basisregisters.address.create.v1",
+    "source": "https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/adressen",
+    "datacontenttype": "application/json",
+    "dataschema": "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json",
+    "basisregisterseventtype": "AddressWasProposedV2",
+    "basisregisterscausationid": "40e7efdb-b60d-5218-ac73-c319eb6c1132",
+    "subject": "https://data.vlaanderen.be/id/adres/31321111",
+    "data": {
+      "objectId": "31321111",
+      "naamruimte": "https://data.vlaanderen.be/id/adres",
+      "versieId": "2026-11-26T16:39:37+01:00",
+      "nisCodes": [
+        "23100"
+      ],
+      "attributen": [
+        {
+          "naam": "heeftStraatnaam",
+          "oudeWaarde": null,
+          "nieuweWaarde": "https://data.vlaanderen.be/id/straatnaam/30587"
+        },
+        {
+          "naam": "status",
+          "oudeWaarde": null,
+          "nieuweWaarde": "https://data.vlaanderen.be/id/concept/adresstatus/voorgesteld"
+        },
+        {
+          "naam": "huisnummer",
+          "oudeWaarde": null,
+          "nieuweWaarde": "93061"
+        },
+        {
+          "naam": "heeftPostinfo",
+          "oudeWaarde": null,
+          "nieuweWaarde": "https://data.vlaanderen.be/id/postinfo/1630"
+        },
+        {
+          "naam": "officieelToegekend",
+          "oudeWaarde": null,
+          "nieuweWaarde": true
+        },
+        {
+          "naam": "positie.methode",
+          "oudeWaarde": null,
+          "nieuweWaarde": "https://data.vlaanderen.be/id/concept/geometriemethode/aangeduidDoorBeheerder"
+        },
+        {
+          "naam": "positie.specificatie",
+          "oudeWaarde": null,
+          "nieuweWaarde": "https://data.vlaanderen.be/id/concept/geometriespecificatie/ingang"
+        },
+        {
+          "naam": "positie.geometrie",
+          "oudeWaarde": null,
+          "nieuweWaarde": [
+            {
+              "@type": "Punt",
+              "gml": "<gml:Point srsName=\"http://www.opengis.net/def/crs/EPSG/0/31370\" xmlns:gml=\"http://www.opengis.net/gml/3.2\"><gml:pos>51006.70 208639.77</gml:pos></gml:Point>"
+            },
+            {
+              "@type": "Punt",
+              "gml": "<gml:Point srsName=\"http://www.opengis.net/def/crs/EPSG/0/3812\" xmlns:gml=\"http://www.opengis.net/gml/3.2\"><gml:pos>551002.45 708627.91</gml:pos></gml:Point>"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "9900001",
+    "time": "2026-11-27T10:15:02.1234567+01:00",
+    "type": "basisregisters.address.update.v1",
+    "source": "https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/adressen",
+    "datacontenttype": "application/json",
+    "dataschema": "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json",
+    "basisregisterseventtype": "AddressWasApproved",
+    "basisregisterscausationid": "00000000-0000-5000-8000-000000000001",
+    "subject": "https://data.vlaanderen.be/id/adres/31321111",
+    "data": {
+      "objectId": "31321111",
+      "naamruimte": "https://data.vlaanderen.be/id/adres",
+      "versieId": "2026-11-27T10:15:02+01:00",
+      "nisCodes": [
+        "23100"
+      ],
+      "attributen": [
+        {
+          "naam": "status",
+          "oudeWaarde": "https://data.vlaanderen.be/id/concept/adresstatus/voorgesteld",
+          "nieuweWaarde": "https://data.vlaanderen.be/id/concept/adresstatus/inGebruik"
+        }
+      ]
+    }
+  },
+  {
+    "specversion": "1.0",
+    "id": "9900002",
+    "time": "2026-11-28T08:00:41.7654321+01:00",
+    "type": "basisregisters.address.delete.v1",
+    "source": "https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/adressen",
+    "datacontenttype": "application/json",
+    "dataschema": "https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json",
+    "basisregisterseventtype": "AddressWasRemovedBecauseStreetNameWasRemoved",
+    "basisregisterscausationid": "00000000-0000-5000-8000-000000000002",
+    "subject": "https://data.vlaanderen.be/id/adres/31321111",
+    "data": {
+      "objectId": "31321111",
+      "naamruimte": "https://data.vlaanderen.be/id/adres",
+      "versieId": "2026-11-28T08:00:41+01:00",
+      "nisCodes": [
+        "23100"
+      ],
+      "attributen": []
+    }
+  }
+]

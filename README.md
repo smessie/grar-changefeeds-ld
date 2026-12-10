@@ -511,8 +511,10 @@ Also on 9/12/2026 (LDI @ 2bb0d851, `--no-link`, `envelope-context` only), `node 
 with only the intended differences for `fixtures/staging-adres-200357-history.json` (1 create and 30 updates of one
 address: 31 members) and `fixtures/staging-adressen-pagina-59190.json` (50 members: the creates and the updates on
 addresses created on the page; the other updates and the 24 deletes are on addresses the pipeline has not seen).
-Tombstones and `prov:wasRevisionOf` are in the query, but no golden comparison covers them yet (`adres-events` has
-neither); the replay below only checked the shape of its members.
+On 10/12/2026 (same LDI commit) `fixtures/adres-tombstone.json` (the real create of address 31321111, then a
+synthetic approval and a synthetic delete of that address, ids `99000xx`) gives 3 members equal to the golden members,
+the last one an `as:Tombstone` with `as:deleted` and `as:formerType adres:Adres`; the ldes-client reads it as well.
+`prov:wasRevisionOf` is in the query, but neither the prototype nor LDIO wrote it for these fixtures.
 
 **Replay rate (measured, not tuned).** Proxy simulator on the staging `adressen` feed from page 1, the stack above on
 Docker Desktop for Mac, state in Postgres, rate read from LDIO's cursor every 30 s. The 10-minute limit came before

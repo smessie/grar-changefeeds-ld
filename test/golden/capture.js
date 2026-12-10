@@ -15,6 +15,7 @@ export const FIXTURES = [
   { name: 'adres-events' },
   { name: 'adres-edge' },
   { name: 'staging-adressen-pagina-59190' },
+  { name: 'adres-tombstone' },
   { name: 'adres-corrections', args: ['--contexts', 'test/fixtures/config-corrections.json'] },
 ];
 
