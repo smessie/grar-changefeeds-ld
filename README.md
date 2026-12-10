@@ -446,6 +446,14 @@ The envelope context is the `envelope-context` of the input ([`contexts/envelope
 `Link` header: the CloudEvents context PURI on w3id.org is not available yet.
 
 ```
+# Clone LDIO changes
+cd ..
+git clone https://github.com/smessie/Linked-Data-Interactions
+cd Linked-Data-Interactions
+git checkout feat/cloudevents-change-feeds
+
+# Setup pipelines and simulator
+cd grar-changefeeds-ld
 bash ldio/build-ldio-image.sh                       # ldio-local:dev from ../Linked-Data-Interactions (never pushed)
 npm run simulate-feed -- --fixtures fixtures/adres-events.json   # or: -- --proxy adressen
 docker compose -f ldio/docker-compose.yml up -d     # Postgres, LDES Server, ldes-init (event stream + view), LDIO
