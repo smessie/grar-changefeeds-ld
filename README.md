@@ -427,12 +427,14 @@ A `--db` file made by the JSON version is refused, with the message to start a f
 `src/simulate-feed.js` serves a simulated change feed with the headers GRAR is expected to add, so a pipeline (for example LDIO) can be tested against it before GRAR has them: `Link` (to the envelope JSON-LD context, served at `/contexts/envelope.jsonld`), `X-Page-Complete` and a strong `ETag` (with `304` on a matching `If-None-Match`).
 
 ```
-npm run simulate-feed -- --fixtures fixtures/adres-events.json [--port 8090] [--page-size 100]
-npm run simulate-feed -- --proxy adressen [--port 8090]
+npm run simulate-feed -- --fixtures fixtures/adres-events.json [--port 8090] [--page-size 100] [--host 127.0.0.1]
+npm run simulate-feed -- --proxy adressen [--port 8090] [--host 127.0.0.1]
 npm run simulate-feed -- --fixtures fixtures/adres-events.json --no-link   # no Link header, as the feed is today
 ```
 
-The first serves pages from local event files (sorted by `id`); the second forwards to the staging feed with `GRAR_API_KEY` and adds the `Link` header. Pages are at `/<feed>?pagina=N`. The `Link` URL uses the `Host` of the request, so a container can reach it as `host.docker.internal:8090`. The simulator only listens on `127.0.0.1`.
+The first serves pages from local event files (sorted by `id`); the second forwards to the staging feed with `GRAR_API_KEY` and adds the `Link` header. Pages are at `/<feed>?pagina=N`. The `Link` URL uses the `Host` of the request, so a container can reach it as `host.docker.internal:8090`. The simulator listens on `127.0.0.1` by default. Where
+Docker containers cannot reach the host's loopback (for example Docker in WSL), use `--host 0.0.0.0`; in proxy mode
+anyone who can reach that address then fetches the feed with your `GRAR_API_KEY`, so only do this on a trusted network.
 
 ## Feed B in LDIO
 
@@ -453,9 +455,9 @@ cd Linked-Data-Interactions
 git checkout feat/cloudevents-change-feeds
 
 # Setup pipelines and simulator
-cd grar-changefeeds-ld
+cd ../grar-changefeeds-ld
 bash ldio/build-ldio-image.sh                       # ldio-local:dev from ../Linked-Data-Interactions (never pushed)
-npm run simulate-feed -- --fixtures fixtures/adres-events.json   # or: -- --proxy adressen
+npm run simulate-feed -- --fixtures fixtures/adres-events.json   # or: -- --proxy adressen; add --host 0.0.0.0 on WSL
 docker compose -f ldio/docker-compose.yml up -d     # Postgres, LDES Server, ldes-init (event stream + view), LDIO
 docker compose -f ldio/docker-compose.yml logs -f ldio
 node ldio/compare.js                                # members vs test/golden/adres-events.nt
@@ -469,7 +471,8 @@ docker compose -f ldio/docker-compose.yml down -v
   3.5.x snapshots under the old `ldes/` organisation), and 4.2.3 is the current release. Fetch, ingest and admin
   share port 8080 (`http://localhost:8080`); LDIO is on `localhost:8081`. LDIO's state (cursor and object states) is in
   its own database `ldio` in the same Postgres, with `keep-state: true`.
-- The simulator listens on `127.0.0.1` only; Docker Desktop for Mac reaches it as `host.docker.internal:8090`.
+- The simulator listens on `127.0.0.1` by default; Docker Desktop for Mac reaches it as `host.docker.internal:8090`.
+  On WSL, start it with `--host 0.0.0.0` (see [Feed simulator](#feed-simulator)).
 - `ldes-init` (the same `ldio/init-ldes-server.sh`, also usable by hand) creates the event stream before LDIO starts,
   so the first versions are not refused with a 404. (`Ldio:ChangeEventVersionCreator` saves an object's state only
   after the output accepted the version, so a refused version is retried when the page is read again.)
