@@ -1,7 +1,7 @@
 # LDES Server config, mounted at /config/application.yml. Fetch, ingest and admin share port 8080.
 ldes-server:
   host-name: "http://localhost:8080"
-  use-relative-url: true
+  use-relative-url: false
 management:
   tracing:
     enabled: false

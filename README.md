@@ -471,6 +471,11 @@ docker compose -f ldio/docker-compose.yml down -v
   3.5.x snapshots under the old `ldes/` organisation), and 4.2.3 is the current release. Fetch, ingest and admin
   share port 8080 (`http://localhost:8080`); LDIO is on `localhost:8081`. LDIO's state (cursor and object states) is in
   its own database `ldio` in the same Postgres, with `keep-state: true`.
+- The LDES Server writes absolute IRIs on its host name `http://localhost:8080` (`ldes-server.host-name` in
+  `ldio/ldes-server.config.yml`; relative IRIs broke N-Quads and the ldes-client). Read the stream on that host name:
+  `npx ldes-client http://localhost:8080/adresversies` gives every version (LDES 1.0, members by CBD). With
+  `http://127.0.0.1:8080` the client finds no `tree:view`, because the IRIs in the stream name `localhost`. On
+  10/12/2026 ldes-client 0.6.2 read the 31 versions of `staging-adres-200357-history.json`, equal to the golden members.
 - The simulator listens on `127.0.0.1` by default; Docker Desktop for Mac reaches it as `host.docker.internal:8090`.
   On WSL, start it with `--host 0.0.0.0` (see [Feed simulator](#feed-simulator)).
 - `ldes-init` (the same `ldio/init-ldes-server.sh`, also usable by hand) creates the event stream before LDIO starts,
