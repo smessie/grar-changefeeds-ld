@@ -71,6 +71,7 @@ export function createFeedServer({
       res.writeHead(304, out);
       return res.end();
     }
+    console.log(`Served page:${pagina}`);
     res.writeHead(200, out);
     res.end(body);
   }
@@ -127,8 +128,8 @@ function main(argv) {
     } else {
       throw new Error('give --fixtures or --proxy');
     }
-    createFeedServer(options).listen(port, '127.0.0.1', function () {
-      console.log(`Simulating /${feed} on http://127.0.0.1:${this.address().port}/${feed}?pagina=1 (${options.mode})`);
+    createFeedServer(options).listen(port, '0.0.0.0', function () {
+      console.log(`Simulating /${feed} on http://0.0.0.0:${this.address().port}/${feed}?pagina=1 (${options.mode})`);
     });
   } catch (e) {
     console.error(`${e.message}\n${USAGE}`);
