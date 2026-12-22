@@ -79,7 +79,7 @@ test('readCeId', async () => {
 
 test('non-point blank node passes through raw', async () => {
   const r = await eventToRdf(byId('5920028'));
-  const attr = r.quads.find((q) => q.predicate.value === CF + 'attributen').object;
+  const attr = r.quads.find((q) => q.predicate.value === CF + 'attribuut').object;
   const bn = blankNode('weird');
   r.quads.push(quad(attr, namedNode(CF + 'nieuweWaarde'), bn));
   const out = readEvent(r);

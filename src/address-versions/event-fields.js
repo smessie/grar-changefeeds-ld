@@ -8,7 +8,7 @@ const CE_TYPE = P.ce + 'type';
 const EVENTTYPE = P.cf + 'basisregisterseventtype';
 const OBJECT_ID = P.generiek + 'lokaleIdentificator';
 const VERSIE_ID = P.generiek + 'versieIdentificator';
-const ATTRIBUTEN = P.cf + 'attributen';
+const ATTRIBUUT = P.cf + 'attribuut';
 const OUDE = P.cf + 'oudeWaarde';
 const NIEUWE = P.cf + 'nieuweWaarde';
 const FOUTIEVE = P.cf + 'foutieveWaarde';
@@ -113,7 +113,7 @@ export function readEvent(rdfEvent) {
     const corrigeert = objectsOf(store, root, CORRIGEERT)[0];
     fields.corrigeertVersieId = (corrigeert && objectsOf(store, corrigeert, CORRIGEERT_VERSIE_ID)[0]?.value) ?? null;
 
-    fields.attributes = objectsOf(store, root, ATTRIBUTEN).map((node) => {
+    fields.attributes = objectsOf(store, root, ATTRIBUUT).map((node) => {
       const types = objectsOf(store, node, RDF_TYPE);
       return {
         cls: types.length ? types[0].value : null,

@@ -21,9 +21,9 @@ const busnummer = await payloadToQuads(byId(edge, 'edge-1'));
 const unknown = await payloadToQuads(byId(edge, 'edge-2'));
 
 const withP = (quads, p) => quads.filter((q) => q.predicate.value === p);
-// The quads of the attribute node (object of cf:attributen) whose naam (mapped to rdf:type cf:<naam>) is `naam`.
+// The quads of the attribute node (object of cf:attribuut) whose naam (mapped to rdf:type cf:<naam>) is `naam`.
 const attr = (res, naam) => {
-  for (const a of withP(res.quads, CF + 'attributen')) {
+  for (const a of withP(res.quads, CF + 'attribuut')) {
     const own = res.quads.filter((q) => q.subject.equals(a.object));
     if (own.some((q) => q.predicate.value === RDF_TYPE && q.object.value === CF + naam)) return own;
   }
@@ -113,7 +113,7 @@ test('an unknown naam is reported as naam:<value>; its values stay literals and 
   ev.data.attributen = [{ naam: 'onbekend', oudeWaarde: null, nieuweWaarde: 'https://data.vlaanderen.be/id/x/1' }];
   const res = await payloadToQuads(ev);
   assert.deepStrictEqual(res.dropped, ['naam:onbekend']);
-  const [a] = withP(res.quads, CF + 'attributen');
+  const [a] = withP(res.quads, CF + 'attribuut');
   const own = res.quads.filter((q) => q.subject.equals(a.object));
   assert.strictEqual(withP(own, RDF_TYPE).length, 0);
   assert.strictEqual(withP(own, CF + 'nieuweWaarde')[0].object.termType, 'Literal');
@@ -131,8 +131,8 @@ test('update keeps both oudeWaarde and nieuweWaarde', () => {
   assert.strictEqual(withP(a, CF + 'nieuweWaarde').length, 1);
 });
 
-test('delete with empty attributen yields no cf:attributen and nothing dropped', () => {
-  assert.strictEqual(withP(del.quads, CF + 'attributen').length, 0);
+test('delete with empty attributen yields no cf:attribuut and nothing dropped', () => {
+  assert.strictEqual(withP(del.quads, CF + 'attribuut').length, 0);
   assert.deepStrictEqual(del.dropped, []);
   assert.strictEqual(withP(del.quads, G + 'lokaleIdentificator')[0].object.value, '31320660');
 });

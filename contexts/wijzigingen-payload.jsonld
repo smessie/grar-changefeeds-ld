@@ -24,7 +24,7 @@
     "transformatie": "cf:transformatie",
     "transformaties": { "@id": "cf:transformaties", "@container": "@set" },
     "attributen": {
-      "@id": "cf:attributen",
+      "@id": "cf:attribuut",
       "@container": "@set",
       "@context": {
         "naam": "@type",

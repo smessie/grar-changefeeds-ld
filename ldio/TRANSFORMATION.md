@@ -71,7 +71,7 @@ so every attribute becomes a node typed with its `cf:` class, and the type-scope
 [] generiek:lokaleIdentificator "31321111" ;
    generiek:naamruimte "https://data.vlaanderen.be/id/adres"^^xsd:anyURI ;
    generiek:versieIdentificator "2026-11-26T16:39:37+01:00" ;
-   cf:attributen
+   cf:attribuut
      [ a cf:heeftStraatnaam ; cf:nieuweWaarde <https://data.vlaanderen.be/id/straatnaam/30587> ] ,
      [ a cf:status ; cf:nieuweWaarde <https://data.vlaanderen.be/id/concept/adresstatus/voorgesteld> ] ,
      [ a cf:huisnummer ; cf:nieuweWaarde "93061" ] ,

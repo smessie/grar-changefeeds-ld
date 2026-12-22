@@ -24,7 +24,7 @@ const change = (naam, nieuweWaarde, oudeWaarde = null) => ({ naam, oudeWaarde, n
 const withP = (res, p) => res.quads.filter((q) => q.predicate.value === p);
 // The quads of the attribute node whose naam (mapped to rdf:type cf:<naam>) is `naam`.
 const attr = (res, naam) => {
-  for (const a of withP(res, CF + 'attributen')) {
+  for (const a of withP(res, CF + 'attribuut')) {
     const own = res.quads.filter((q) => q.subject.equals(a.object));
     if (own.some((q) => q.predicate.value === RDF + 'type' && q.object.value === CF + naam)) return own;
   }
