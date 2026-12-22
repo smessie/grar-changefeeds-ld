@@ -29,8 +29,8 @@ function formatDetail(fields) {
       return `cf:correctieCategorie ${JSON.stringify(fields.categorie)} is not ${CATEGORIES.join(' or ')}`;
     }
     // Becomes the prov:wasRevisionOf IRI of a content correction.
-    if (fields.corrigeertVersieId === null) return 'missing cf:corrigeertVersieId';
-    if (!DATE_TIME.test(fields.corrigeertVersieId)) return notDateTime('cf:corrigeertVersieId', fields.corrigeertVersieId);
+    if (fields.corrigeertVersieId === null) return 'missing cf:corrigeertTijdstip';
+    if (!DATE_TIME.test(fields.corrigeertVersieId)) return notDateTime('cf:corrigeertTijdstip', fields.corrigeertVersieId);
   }
   return null;
 }

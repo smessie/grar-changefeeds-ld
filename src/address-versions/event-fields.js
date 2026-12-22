@@ -14,8 +14,8 @@ const NIEUWE = P.cf + 'nieuweWaarde';
 const FOUTIEVE = P.cf + 'foutieveWaarde';
 const INVLOED = P.cf + 'invloedOpHuidigeToestand';
 const CATEGORIE = P.cf + 'correctieCategorie';
-const CORRIGEERT = P.cf + 'corrigeert';
-const CORRIGEERT_VERSIE_ID = P.cf + 'corrigeertVersieId';
+const CORRECTIE = P.cf + 'correctie';
+const CORRIGEERT_TIJDSTIP = P.cf + 'corrigeertTijdstip';
 const CE_DATASCHEMA = P.ce + 'dataschema';
 const RDF_TYPE = P.rdf + 'type';
 const SF_POINT = P.sf + 'Point';
@@ -110,8 +110,8 @@ export function readEvent(rdfEvent) {
     const invloed = objectsOf(store, root, INVLOED)[0]?.value;
     fields.invloed = invloed === 'true' ? true : invloed === 'false' ? false : null;
     fields.categorie = objectsOf(store, root, CATEGORIE)[0]?.value ?? null;
-    const corrigeert = objectsOf(store, root, CORRIGEERT)[0];
-    fields.corrigeertVersieId = (corrigeert && objectsOf(store, corrigeert, CORRIGEERT_VERSIE_ID)[0]?.value) ?? null;
+    const correctie = objectsOf(store, root, CORRECTIE)[0];
+    fields.corrigeertVersieId = (correctie && objectsOf(store, correctie, CORRIGEERT_TIJDSTIP)[0]?.value) ?? null;
 
     fields.attributes = objectsOf(store, root, ATTRIBUUT).map((node) => {
       const types = objectsOf(store, node, RDF_TYPE);

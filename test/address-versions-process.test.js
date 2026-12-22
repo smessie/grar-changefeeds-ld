@@ -637,22 +637,22 @@ test('unknown correctieCategorie is invalid-id', async () => {
   assert.strictEqual(store.isProcessed(7005), false);
 });
 
-test('a correction without cf:corrigeertVersieId is invalid-id and writes no member', async () => {
+test('a correction without cf:corrigeertTijdstip is invalid-id and writes no member', async () => {
   const { corrigeert, ...noCorrigeert } = correction(7006).data;
   const { store, runId, result } = await run(await withAdresRdf([correction(7006, {}, { data: noCorrigeert })]));
   const reports = store.reports(runId);
   assert.deepStrictEqual(reports.map((r) => r.kind), ['invalid-id']);
-  assert.strictEqual(reports[0].detail, 'missing cf:corrigeertVersieId');
+  assert.strictEqual(reports[0].detail, 'missing cf:corrigeertTijdstip');
   assert.strictEqual(result.members, 0);
   assert.strictEqual([...store.members({ all: true })].length, 0);
 });
 
-test('an unsafe cf:corrigeertVersieId is invalid-id and writes no member', async () => {
+test('an unsafe cf:corrigeertTijdstip is invalid-id and writes no member', async () => {
   const events = await withAdresRdf([created, correction(7007, { corrigeert: { id: '6000', time: 'x> <y' } })]);
   const { store, runId, result } = await run(events);
   const reports = store.reports(runId);
   assert.deepStrictEqual(reports.map((r) => r.kind), ['invalid-id']);
-  assert.strictEqual(reports[0].detail, 'cf:corrigeertVersieId "x> <y" is not an ISO-8601 date-time with offset');
+  assert.strictEqual(reports[0].detail, 'cf:corrigeertTijdstip "x> <y" is not an ISO-8601 date-time with offset');
   assert.strictEqual(result.members, 1);
   assert.ok([...store.members({ all: true })].every((m) => m.ceId !== '7007'));
 });

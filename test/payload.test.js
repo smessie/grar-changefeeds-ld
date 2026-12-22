@@ -262,7 +262,7 @@ test('correction fields become RDF', async () => {
   assert.strictEqual(invloed.datatype.value, XSD + 'boolean');
   assert.strictEqual(withP(res.quads, CF + 'reden')[0].object.value, 'Status was set wrongly');
   assert.strictEqual(withP(res.quads, CF + 'correctieCategorie')[0].object.value, 'inhoudCorrectie');
-  assert.strictEqual(withP(res.quads, CF + 'corrigeertVersieId')[0].object.value, '2026-07-29T16:28:05+02:00');
+  assert.strictEqual(withP(res.quads, CF + 'corrigeertTijdstip')[0].object.value, '2026-07-29T16:28:05+02:00');
   assert.strictEqual(withP(res.quads, CF + 'corrigeertId')[0].object.value, '77');
   assert.strictEqual(withP(res.quads, G + 'versieIdentificator').length, 1);
 });
