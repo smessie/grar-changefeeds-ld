@@ -1,4 +1,4 @@
-# Feed A for straatnaam: CloudEvents pages -> payload RDF -> events -> LDES Server.
+# Feed A for straatnaam: CloudEvents pages -> events (payload as one JSON literal) -> LDES Server.
 name: feed-a-straatnaam-events
 description: "GRAR straatnamen change feed events in an LDES Server"
 input:

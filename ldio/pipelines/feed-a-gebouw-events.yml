@@ -1,4 +1,4 @@
-# Feed A for gebouw: CloudEvents pages -> payload RDF -> events -> LDES Server.
+# Feed A for gebouw: CloudEvents pages -> events (payload as one JSON literal) -> LDES Server.
 name: feed-a-gebouw-events
 description: "GRAR gebouwen change feed events in an LDES Server"
 input:

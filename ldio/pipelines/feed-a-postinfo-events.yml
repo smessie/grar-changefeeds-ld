@@ -1,4 +1,4 @@
-# Feed A for postinfo: CloudEvents pages -> payload RDF -> events -> LDES Server.
+# Feed A for postinfo: CloudEvents pages -> events (payload as one JSON literal) -> LDES Server.
 name: feed-a-postinfo-events
 description: "GRAR postinfo change feed events in an LDES Server"
 input:

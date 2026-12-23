@@ -1,6 +1,6 @@
 #!/bin/sh
-# Creates the adresversies event stream and a paginated view on the LDES Server (admin API), after waiting until
-# the server answers. An event stream or view that already exists (HTTP 400 "already exists") is fine.
+# Creates the event streams of feed A and feed B, each with a paginated view, on the LDES Server (admin API), after
+# waiting until the server answers. An event stream or view that already exists (HTTP 400 "already exists") is fine.
 # Runs as the ldes-init service of docker-compose.yml (before LDIO starts), or by hand:
 #   sh ldio/init-ldes-server.sh [server url, default http://localhost:8080]
 set -eu

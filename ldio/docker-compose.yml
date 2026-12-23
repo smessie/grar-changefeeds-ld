@@ -1,5 +1,6 @@
-# Feed B in LDIO: Postgres, an OpenLDES LDES Server and LDIO (image ldio-local:dev, built by build-ldio-image.sh).
-# The feed simulator runs on the host (npm run simulate-feed) and is reached at host.docker.internal:8090.
+# Feed A and feed B in LDIO: Postgres, an OpenLDES LDES Server and LDIO (image ldio-local:dev, built by build-ldio-image.sh).
+# The pipelines read the staging feeds with GRAR_API_KEY from ldio/.env. A feed simulator on the host (npm run
+# simulate-feed) is reachable at host.docker.internal:8090, see README "Feeds in LDIO".
 # Local test credentials only.
 name: grar-feed-b
 services:
@@ -32,7 +33,7 @@ services:
         condition: service_healthy
 
   # Creates the event stream before LDIO starts, so the first versions are not refused with a 404 (a refused version
-  # is retried when the page is read again, see README "Feed B in LDIO").
+  # is retried when the page is read again, see README "Feeds in LDIO").
   ldes-init:
     image: curlimages/curl:8.11.1
     entrypoint: ["sh", "/init/init-ldes-server.sh", "http://ldes-server:8080"]

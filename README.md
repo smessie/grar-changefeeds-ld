@@ -79,7 +79,8 @@ straatnaam. Only the attribute names differ, and none of them clash (`status` is
 
 The names (`gemeentenaam`, `postnaam`, `straatnaam`, `homoniemToevoeging`) are already JSON-LD value objects
 (`{"@value": "Gent", "@language": "nl"}`), so they become language-tagged literals without extra terms. A list value,
-such as `toegekendAdres`, gives one triple per item. Feed B (address versions) still handles addresses only.
+such as `toegekendAdres`, gives one triple per item. Feed B (address versions) still handles addresses only in the
+JavaScript prototype; the LDIO pipelines cover all seven (see [Feeds in LDIO](#feeds-in-ldio)).
 
 Transform events (a readdressing, a street rename, a municipal merger) have their own schemas,
 `gemeente-transform.json`, `straatnaam-transform.json` and `adres-transform.json`, and a different `data` shape without
@@ -436,16 +437,28 @@ The first serves pages from local event files (sorted by `id`); the second forwa
 Docker containers cannot reach the host's loopback (for example Docker in WSL), use `--host 0.0.0.0`; in proxy mode
 anyone who can reach that address then fetches the feed with your `GRAR_API_KEY`, so only do this on a trusted network.
 
-## Feed B in LDIO
+## Feeds in LDIO
 
-`ldio/` runs feed B for addresses with the generic LDIO components (`Ldio:CloudEventsHttpIn` →
-`Ldio:CloudEventsPayloadParser` → `Ldio:ChangeEventVersionCreator` → SPARQL → `Ldio:HttpOut`) and publishes the
-versions to a local OpenLDES LDES Server, event stream `adresversies` (version ingestion, `ldes:versionOfPath
-dcterms:isVersionOf`, `ldes:timestampPath prov:generatedAtTime`) with a paginated view `paged`.
+`ldio/` runs both feeds for all seven object types (adres, gebouw, gebouweenheid, gemeente, perceel, postinfo, straatnaam)
+with the generic LDIO components, and publishes them to a local OpenLDES LDES Server. Every event stream has a paginated
+view `paged`; [`RUN.md`](RUN.md) lists them.
 
-[`ldio/TRANSFORMATION.md`](ldio/TRANSFORMATION.md) follows one real event through every step, from the feed to the member.
+| Feed | Pipeline | Event stream | Member |
+|---|---|---|---|
+| A: changes | `feed-a-<object>-events.yml`: `Ldio:CloudEventsHttpIn` → SPARQL → `Ldio:HttpOut` | `<object>-events` | one CloudEvent, `urn:basisregisters:grar:wijziging:<object>:<event id>`; its payload stays one `rdf:JSON` literal in `ce:data` |
+| B: versions | `feed-b-<objects>.yml`: `Ldio:CloudEventsHttpIn` → `Ldio:CloudEventsPayloadParser` → `Ldio:ChangeEventVersionCreator` → SPARQL → `Ldio:HttpOut` | `<object>-versions` | one full OSLO version of the object |
+
+The streams use version ingestion: `ldes:versionOfPath dcterms:isVersionOf` and `ldes:timestampPath dcterms:created`.
+
+[`ldio/TRANSFORMATION.md`](ldio/TRANSFORMATION.md) follows one real address event through every step of feed B, from the feed to the member.
 The envelope context is the `envelope-context` of the input ([`contexts/envelope.jsonld`](contexts/envelope.jsonld)), not a
 `Link` header: the CloudEvents context PURI on w3id.org is not available yet.
+
+**The pipelines read the real staging feeds, from page 1.** They need a GRAR API key, and a full replay takes hours and a
+lot of disk space (see the replay rate below). Put the key in `ldio/.env`, next to `docker-compose.yml`, as
+`GRAR_API_KEY=<your key>` (gitignored). To run fewer feeds, move the pipelines you do not need out of `ldio/pipelines`.
+The payload contexts are configured for the staging schemas only: for production, change the feed `url` and the
+`payload-contexts.*.dataschema` values, otherwise feed B gives no versions.
 
 ```
 # Clone LDIO changes
@@ -454,16 +467,28 @@ git clone https://github.com/smessie/Linked-Data-Interactions
 cd Linked-Data-Interactions
 git checkout feat/cloudevents-change-feeds
 
-# Setup pipelines and simulator
+# Build the image and start the stack
 cd ../grar-changefeeds-ld
 bash ldio/build-ldio-image.sh                       # ldio-local:dev from ../Linked-Data-Interactions (never pushed)
-npm run simulate-feed -- --fixtures fixtures/adres-events.json   # or: -- --proxy adressen; add --host 0.0.0.0 on WSL
-docker compose -f ldio/docker-compose.yml up -d     # Postgres, LDES Server, ldes-init (event stream + view), LDIO
+docker compose -f ldio/docker-compose.yml up -d     # Postgres, LDES Server, ldes-init (event streams + views), LDIO
 docker compose -f ldio/docker-compose.yml logs -f ldio
-npx ldes-client --follow http://localhost:8080/adresversies   # localhost, not 127.0.0.1: the IRIs in the stream use that host name
-node ldio/compare.js                                # members vs test/golden/adres-events.nt
+npx ldes-client --follow http://localhost:8080/adres-versions   # localhost, not 127.0.0.1: the IRIs in the stream use that host name
 docker compose -f ldio/docker-compose.yml down -v
 ```
+
+Rebuild the image after every change of the LDIO branch: with an older component the versions can miss their attributes
+without an error.
+
+To test with the [feed simulator](#feed-simulator) instead of the real feed, keep only `feed-b-adressen.yml` in
+`ldio/pipelines`, set its `url` to `http://host.docker.internal:8090/adressen` (do not commit this), and start the
+simulator before the stack. `docker-compose.yml` still wants a `GRAR_API_KEY`; any value will do then.
+
+```
+npm run simulate-feed -- --fixtures fixtures/adres-events.json   # add --host 0.0.0.0 on WSL
+node ldio/compare.js                                # members vs test/golden/adres-events.nt
+```
+
+The LDES Server puts new members in the view after about ten seconds; before that, `compare.js` reports them as missing.
 
 - `build-ldio-image.sh` copies the monorepo's working tree (without `.git` and `target/`) to `~/.cache/ldio-local-build`
   and packages it there with Maven in Docker: in a cloud-synced folder (iCloud "Documents") the jar plugin fails on the
@@ -474,63 +499,56 @@ docker compose -f ldio/docker-compose.yml down -v
   its own database `ldio` in the same Postgres, with `keep-state: true`.
 - The LDES Server writes absolute IRIs on its host name `http://localhost:8080` (`ldes-server.host-name` in
   `ldio/ldes-server.config.yml`; relative IRIs broke N-Quads and the ldes-client). Read the stream on that host name:
-  `npx ldes-client http://localhost:8080/adresversies` gives every version (LDES 1.0, members by CBD). With
+  `npx ldes-client http://localhost:8080/adres-versions` gives every version (LDES 1.0, members by CBD). With
   `http://127.0.0.1:8080` the client finds no `tree:view`, because the IRIs in the stream name `localhost`. On
-  10/12/2026 ldes-client 0.6.2 read the 31 versions of `staging-adres-200357-history.json`, equal to the golden members.
+  10/12/2026 (when the stream was still called `adresversies`) ldes-client 0.6.2 read the 31 versions of `staging-adres-200357-history.json`, equal to the golden members.
   On 15/12/2026, with `--follow`, it also emitted a version that LDIO published while the client was running. With
   `http://127.0.0.1:8080/...` (stream or view) it stops with "No applicable tree:view found".
 - The simulator listens on `127.0.0.1` by default; Docker Desktop for Mac reaches it as `host.docker.internal:8090`.
   On WSL, start it with `--host 0.0.0.0` (see [Feed simulator](#feed-simulator)).
-- The LDES Server writes absolute IRIs on its host name `http://localhost:8080` (`ldes-server.host-name` in
-  `ldio/ldes-server.config.yml`; relative IRIs broke N-Quads and the ldes-client). Read the stream on that host name:
-  `npx ldes-client http://localhost:8080/adresversies` gives every version (LDES 1.0, members by CBD). With
-  `http://127.0.0.1:8080` the client finds no `tree:view`, because the IRIs in the stream name `localhost`. On
-  10/12/2026 ldes-client 0.6.2 read the 31 versions of `staging-adres-200357-history.json`, equal to the golden members.
-  On 15/12/2026, with `--follow`, it also emitted a version that LDIO published while the client was running. With
-  `http://127.0.0.1:8080/...` (stream or view) it stops with "No applicable tree:view found".
-- `ldes-init` (the same `ldio/init-ldes-server.sh`, also usable by hand) creates the event stream before LDIO starts,
+- `ldes-init` (the same `ldio/init-ldes-server.sh`, also usable by hand) creates the event streams before LDIO starts,
   so the first versions are not refused with a 404. (`Ldio:ChangeEventVersionCreator` saves an object's state only
   after the output accepted the version, so a refused version is retried when the page is read again.)
 - The pipeline values are written out: `${VAR:default}` placeholders reached the components unresolved in this setup.
 - The SPARQL component is registered as `Ldio:SparqlConstructTransformer` (its docs page is titled SparqlConstruct).
 
-**Mapping.** Two SPARQL steps. `sparql/adres-positie-anker.rq` (with `infer: true`) adds one blank node to a version
-that has position attributes; `sparql/adres.rq` maps the `cf:<naam>` attributes with the `MAPPING` of
-`src/address-versions/mapping.js`, puts the method, specification and every geometry on that one `adres:positie` node
-(`generiek:GeografischePositie`), types the version `adres:Adres` (a tombstone stays `as:Tombstone` with `as:deleted`
-and gets `as:formerType adres:Adres`), adds `generiek:naamruimte` (the object IRI without its last segment) and keeps
-`dcterms:isVersionOf`, `prov:generatedAtTime`, `prov:wasRevisionOf`, `generiek:versieIdentificator`,
-`generiek:lokaleIdentificator` and `ce:id`. Every attribute value is checked against the value kind of its `MAPPING`
-row (string, boolean, http(s) IRI, or an `sf:Point` with one `geo:gmlLiteral`); a value of the wrong kind is left out
-of the member, where the prototype keeps the previous value and reports `invalid-value`. The anchor step is needed because a CONSTRUCT template blank node (and
-`BNODE(...)`) is new for every solution: one query gave one position node per attribute.
+**Mapping.** The context of each object ([`contexts/<object>-versions.jsonld`](contexts/)) already maps every attribute to its
+final predicate, for example `huisnummer` to `adres:huisnummer`. `sparql/<object>-versions.rq` then checks every value
+against its value kind (string, boolean, http(s) IRI, or a geometry with one `geo:gmlLiteral`; a value of the wrong kind is
+left out, where the prototype keeps the previous value and reports `invalid-value`), types the version (a tombstone stays
+`as:Tombstone` with `as:deleted` and gets `as:formerType`), and puts the identifier parts on an `adms:identifier` node. For
+adres, gebouw, gebouweenheid and gemeente a first query, `sparql/<object>-versions-anker.rq` (with `infer: true`), adds one
+blank node for the position, geometry or name. It is needed because a CONSTRUCT template blank node (and `BNODE(...)`) is
+new for every solution: one query gave one position node per attribute.
 
-**Check.** `ldio/compare.js` reads every page of the view, compares each member (version IRI) with the golden member
-up to blank node labels (RDF canonicalisation), checks that the blank nodes of a member are referenced once and that it
-has an `xsd:dateTime` timestamp (one IRI subject per member is what the LDES Server enforces on ingest), and exits 1 on anything else than these intended differences:
+The member IRI is `{naamruimte}/{objectId}/{versieId}/{event id}`. The event id is there because several events of one
+object can have the same `versieId`, and the LDES Server ignores a member whose IRI it already has.
+
+**Check.** `ldio/compare.js` reads every page of the `adres-versions` view and compares each member with the golden member of
+the prototype up to blank node labels (RDF canonicalisation). The golden members are first rewritten to the member shape of
+the pipeline (`toPipelineShape`): the event id in the IRI, `dcterms:created` instead of `prov:generatedAtTime`, the identifier
+parts on `adms:identifier`, `adres:busnummer` instead of `adres:Adresvoorstelling.busnummer`, and `http:` instead of `https:` in
+the `locn:` namespace. The script also checks that the blank nodes of a member are referenced once and that it has an
+`xsd:dateTime` timestamp, and exits 1 on anything else than these intended differences:
 
 - `cf:basisregisterseventtype` is not produced: it is a GRAR envelope extension, and the generic components carry
   nothing from it;
+- `prov:wasRevisionOf` is not produced: `sparql/adres-versions.rq` does not copy the link from a content correction to the
+  corrected version, although `Ldio:ChangeEventVersionCreator` gives it;
 - the golden file's event stream description and `tree:member` triples are not member content (the LDES Server
   publishes its own).
 
-Result on 9/12/2026 (LDI `feat/cloudevents-change-feeds` @ 7f1d4001): on `fixtures/adres-events.json` the LDES Server
-holds the one version the golden file has (the delete and the update are on unknown objects), and `node ldio/compare.js`
-exits 0 with only the intended differences above.
-Also on 9/12/2026 (LDI @ 2bb0d851, `--no-link`, `envelope-context` only), `node ldio/compare.js --golden <file>` exits 0
-with only the intended differences for `fixtures/staging-adres-200357-history.json` (1 create and 30 updates of one
-address: 31 members) and `fixtures/staging-adressen-pagina-59190.json` (50 members: the creates and the updates on
-addresses created on the page; the other updates and the 24 deletes are on addresses the pipeline has not seen).
-On 10/12/2026 (same LDI commit) `fixtures/adres-tombstone.json` (the real create of address 31321111, then a
-synthetic approval and a synthetic delete of that address, ids `99000xx`) gives 3 members equal to the golden members,
-the last one an `as:Tombstone` with `as:deleted` and `as:formerType adres:Adres`; the ldes-client reads it as well.
-`prov:wasRevisionOf` is only written for a content correction (`inhoudCorrectie`). On 10/12/2026 (LDI @ 1962febd)
-`fixtures/adres-corrections.json` gives 7 members equal to the golden members, with both `prov:wasRevisionOf` links;
-for that run the pipeline also mapped the fixture's test schema `https://example.test/schemas/adres-correctie.json`
-to `contexts/wijzigingen-payload.jsonld` (a copy of the pipeline, not committed). Before 1962febd LDIO kept the payload
-`versieId` as `generiek:versieIdentificator` of a correction whose IRI uses the event time.
+Result on 23/12/2026 (LDI `feat/cloudevents-change-feeds` @ e789f4aa), with the member comparison of `compare.js` on the
+output of the pipeline (no LDES Server in between): `adres-events` (1 member), `staging-adres-200357-history` (31),
+`staging-adressen-pagina-59190` (50), `adres-tombstone` (3) and `adres-corrections` (7) all equal the golden members, with
+only the intended differences above. The 31 members of `staging-adres-200357-history` were also loaded into an LDES Server
+4.2.3, where `node ldio/compare.js` exits 0. For `adres-corrections` the pipeline also mapped the fixture's test schema
+`https://example.test/schemas/adres-correctie.json` to `contexts/adres-versions.jsonld` (a copy of the pipeline, not
+committed). The other six feed B pipelines and all feed A pipelines were run with synthetic events that follow the published
+schemas (a create, an update and a delete each); an LDES Server set up with `init-ldes-server.sh` accepted their members.
+They were not run on the real feeds.
 
-**Replay rate (measured, not tuned).** Proxy simulator on the staging `adressen` feed from page 1, the stack above on
+**Replay rate (measured on 9/12/2026 with the address feed B pipeline only, not tuned).** Proxy simulator on the staging `adressen` feed from page 1, the stack above on
 Docker Desktop for Mac, state in Postgres, rate read from LDIO's cursor every 30 s. The 10-minute limit came before
 2000 pages: in 607 s (first to last sample) the cursor went from page 14 to page 371, **357 pages = 35,700 events:
 about 59 events/s, 35 pages/minute**. The rate falls as the state grows: about 62 pages/min (≈100 events/s) in the
@@ -542,14 +560,11 @@ After that fix (LDI `feat/cloudevents-change-feeds` @ 47396be5) an 8-minute run 
 84 pages/min (≈140 events/s) from 13,000 to 65,000 objects**: 647 pages and 64,680 objects in 8 minutes, with no error.
 At that rate a full replay of the feed (~59,000 pages) takes about 12 hours.
 
-With `--no-link` the simulator sends no `Link` header, as the feed is today. On `fixtures/adres-events.json` the pipeline
-then gives the same golden member through its `envelope-context` alone (`node ldio/compare.js` exits 0).
-
 ## Layout
 
 ```
 contexts/   envelope.jsonld, wijzigingen-payload.jsonld (all seven change-feed schemas), basisregisters-extensions.jsonld,
-            config.json, config-with-extensions.json
+            config.json, config-with-extensions.json; <object>-versions.jsonld (payload contexts of the LDIO feed B pipelines)
 src/        config.js (context configuration), rdf.js (JSON-LD → quads), discover.js (finding the payload context), simulate.js (discovery demos),
             fetch-page.js, summarize.js (Turtle + summary), cli.js,
             event-rdf.js (events → RDF for feed B), address-versions.js (address versions CLI)
@@ -558,14 +573,14 @@ src/address-versions/   state store (SQLite, N-Triples), event fields (RDF acces
 test/       node:test suites for envelope, payload, discovery, fetching and CLI, and for address versions
             (rules, members, store, processing, export, verification and CLI)
 fixtures/   real staging events (address feed), synthetic edge cases, and a copy of GRAR's address schema
-ldio/       feed B in LDIO: docker-compose.yml, pipelines/, sparql/, eventstream/, image build, init and compare scripts
+ldio/       feed A and B in LDIO: docker-compose.yml, pipelines/, sparql/, eventstream/, image build, init and compare scripts
 ```
 
 ## Status
 
 This is a proof of concept. The contexts are hand-made. The final publication is meant to go through
 the OSLO Toolchain, and a JSON-LD context for the `Link` header must come from there.
-Only the address schema has a payload context so far, and GRAR does not yet publish a way to discover it.
+GRAR does not yet publish a way to discover the payload contexts.
 
 ## License and copyright
 

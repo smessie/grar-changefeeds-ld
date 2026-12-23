@@ -2,15 +2,15 @@
 
 This page follows one real event of the staging address feed (`fixtures/adres-events.json`, event `5920028`, a
 create) through the feed B pipeline in [`pipelines/feed-b-adressen.yml`](pipelines/feed-b-adressen.yml), up to the
-member in the LDES Server (`test/golden/adres-events.nt`).
+member in the LDES Server. The other object types go through the same steps with their own context and queries.
 
 ```mermaid
 flowchart LR
   F["GRAR change feed<br/>page N (JSON)"] --> I["Ldio:CloudEventsHttpIn<br/>envelope context"]
   I -->|"one event:<br/>envelope RDF + data as @json"| P["Ldio:CloudEventsPayloadParser<br/>payload context per dataschema"]
-  P -->|"envelope + payload RDF<br/>(cf: attributes)"| V["Ldio:ChangeEventVersionCreator<br/>state per object (Postgres)"]
-  V -->|"full version<br/>(cf: attributes)"| S["Ldio:SparqlConstructTransformer x2<br/>sparql/*.rq"]
-  S -->|"OSLO adres:Adres version"| O["Ldio:HttpOut"] --> L["LDES Server<br/>adresversies"]
+  P -->|"envelope + payload RDF<br/>(OSLO attribute classes)"| V["Ldio:ChangeEventVersionCreator<br/>state per object (Postgres)"]
+  V -->|"full version<br/>(OSLO predicates)"| S["Ldio:SparqlConstructTransformer x2<br/>sparql/adres-versions*.rq"]
+  S -->|"OSLO adres:Adres version"| O["Ldio:HttpOut"] --> L["LDES Server<br/>adres-versions"]
   V <-.->|"read / write state"| DB[("Postgres")]
   I <-.->|"cursor: page + last event"| DB
 ```
@@ -20,8 +20,8 @@ flowchart LR
 | 1 | `Ldio:CloudEventsHttpIn` | a feed page | one RDF model per event: the envelope, `data` as a JSON literal |
 | 2 | `Ldio:CloudEventsPayloadParser` | the `data` literal | payload RDF, with the context configured for its `dataschema` |
 | 3 | `Ldio:ChangeEventVersionCreator` | a change (only what changed) | a full version (everything the object has after the change) |
-| 4 | `Ldio:SparqlConstructTransformer` (2 steps) | `cf:` attributes | the OSLO address vocabulary |
-| 5 | `Ldio:HttpOut` | the version | a member of the `adresversies` event stream |
+| 4 | `Ldio:SparqlConstructTransformer` (2 steps) | the full version | an OSLO `adres:Adres` with checked values, a position node and an identifier node |
+| 5 | `Ldio:HttpOut` | the version | a member of the `adres-versions` event stream |
 
 ## 1. The event in the feed
 
@@ -60,8 +60,8 @@ The fields that matter (envelope extensions left out):
 The input reads the page with the envelope context set in the pipeline (`envelope-context`,
 [`contexts/envelope.jsonld`](../contexts/envelope.jsonld)): it maps the CloudEvents attributes to `ce:` and `data` to an
 `@json` literal. The payload parser then expands that literal with the context configured for the event's `dataschema`
-([`contexts/wijzigingen-payload.jsonld`](../contexts/wijzigingen-payload.jsonld)). There, `naam` is an alias of `@type`,
-so every attribute becomes a node typed with its `cf:` class, and the type-scoped contexts make URI values IRIs:
+([`contexts/adres-versions.jsonld`](../contexts/adres-versions.jsonld)). There, `naam` is an alias of `@type`, so every
+attribute becomes a node typed with the OSLO predicate it stands for, and the type-scoped contexts make URI values IRIs:
 
 ```turtle
 [] ce:id "5920028" ;
@@ -72,14 +72,14 @@ so every attribute becomes a node typed with its `cf:` class, and the type-scope
    generiek:naamruimte "https://data.vlaanderen.be/id/adres"^^xsd:anyURI ;
    generiek:versieIdentificator "2026-11-26T16:39:37+01:00" ;
    cf:attribuut
-     [ a cf:heeftStraatnaam ; cf:nieuweWaarde <https://data.vlaanderen.be/id/straatnaam/30587> ] ,
-     [ a cf:status ; cf:nieuweWaarde <https://data.vlaanderen.be/id/concept/adresstatus/voorgesteld> ] ,
-     [ a cf:huisnummer ; cf:nieuweWaarde "93061" ] ,
-     [ a cf:heeftPostinfo ; cf:nieuweWaarde <https://data.vlaanderen.be/id/postinfo/1630> ] ,
-     [ a cf:officieelToegekend ; cf:nieuweWaarde true ] ,
-     [ a cf:positie.methode ; cf:nieuweWaarde <https://data.vlaanderen.be/id/concept/geometriemethode/aangeduidDoorBeheerder> ] ,
-     [ a cf:positie.specificatie ; cf:nieuweWaarde <https://data.vlaanderen.be/id/concept/geometriespecificatie/ingang> ] ,
-     [ a cf:positie.geometrie ;
+     [ a adres:heeftStraatnaam ; cf:nieuweWaarde <https://data.vlaanderen.be/id/straatnaam/30587> ] ,
+     [ a adres:Adres.status ; cf:nieuweWaarde <https://data.vlaanderen.be/id/concept/adresstatus/voorgesteld> ] ,
+     [ a adres:huisnummer ; cf:nieuweWaarde "93061" ] ,
+     [ a adres:heeftPostinfo ; cf:nieuweWaarde <https://data.vlaanderen.be/id/postinfo/1630> ] ,
+     [ a adres:officieelToegekend ; cf:nieuweWaarde true ] ,
+     [ a generiek:methode ; cf:nieuweWaarde <https://data.vlaanderen.be/id/concept/geometriemethode/aangeduidDoorBeheerder> ] ,
+     [ a generiek:specificatie ; cf:nieuweWaarde <https://data.vlaanderen.be/id/concept/geometriespecificatie/ingang> ] ,
+     [ a locn:geometry ;
        cf:nieuweWaarde [ a sf:Point ; geo:asGML "<gml:Point …31370…>"^^geo:gmlLiteral ] ,
                        [ a sf:Point ; geo:asGML "<gml:Point …3812…>"^^geo:gmlLiteral ] ] .
 ```
@@ -98,35 +98,38 @@ becomes a tombstone. The result is the whole object after the event, on a versio
     generiek:versieIdentificator "2026-11-26T16:39:37+01:00" ;
     generiek:lokaleIdentificator "31321111" ;
     ce:id "5920028" ;
-    cf:heeftStraatnaam <https://data.vlaanderen.be/id/straatnaam/30587> ;
-    cf:status <https://data.vlaanderen.be/id/concept/adresstatus/voorgesteld> ;
-    cf:huisnummer "93061" ;
-    cf:heeftPostinfo <https://data.vlaanderen.be/id/postinfo/1630> ;
-    cf:officieelToegekend true ;
-    cf:positie.methode <https://data.vlaanderen.be/id/concept/geometriemethode/aangeduidDoorBeheerder> ;
-    cf:positie.specificatie <https://data.vlaanderen.be/id/concept/geometriespecificatie/ingang> ;
-    cf:positie.geometrie [ a sf:Point ; geo:asGML "<gml:Point …31370…>"^^geo:gmlLiteral ] ,
+    adres:heeftStraatnaam <https://data.vlaanderen.be/id/straatnaam/30587> ;
+    adres:Adres.status <https://data.vlaanderen.be/id/concept/adresstatus/voorgesteld> ;
+    adres:huisnummer "93061" ;
+    adres:heeftPostinfo <https://data.vlaanderen.be/id/postinfo/1630> ;
+    adres:officieelToegekend true ;
+    generiek:methode <https://data.vlaanderen.be/id/concept/geometriemethode/aangeduidDoorBeheerder> ;
+    generiek:specificatie <https://data.vlaanderen.be/id/concept/geometriespecificatie/ingang> ;
+    locn:geometry [ a sf:Point ; geo:asGML "<gml:Point …31370…>"^^geo:gmlLiteral ] ,
                          [ a sf:Point ; geo:asGML "<gml:Point …3812…>"^^geo:gmlLiteral ] .
 ```
 
 A later update on this address, say only `status` → `inGebruik`, gives a new version with **all** of the attributes
 above and the new status, on the IRI with the new `versieId`. A content correction also gets `prov:wasRevisionOf` the
-version it corrects.
+version it corrects; the queries of step 4 do not copy that link to the member.
 
 ## 4. The OSLO address version (step 4, the member)
 
-Two SPARQL CONSTRUCT steps map the `cf:` attributes to OSLO (the same mapping as
-[`src/address-versions/mapping.js`](../src/address-versions/mapping.js)): the version becomes an `adres:Adres`, the
-address attributes get their OSLO predicates, and method, specification and geometries go on one `adres:positie`
-node. Every value is checked against its value kind first. This is the member the LDES Server receives:
+The attributes already have their OSLO predicates. Two SPARQL CONSTRUCT steps make the member from the version: it is typed
+`adres:Adres`, method, specification and geometries go on one `adres:positie` node (the first query adds that node), and the
+identifier parts go on an `adms:identifier` node. Every value is checked against its value kind first. The member IRI is the
+version IRI plus the event id, because several events of one address can have the same `versieId`. This is the member the
+LDES Server receives:
 
 ```turtle
-<https://data.vlaanderen.be/id/adres/31321111/2026-11-26T16:39:37+01:00> a adres:Adres ;
+<https://data.vlaanderen.be/id/adres/31321111/2026-11-26T16:39:37+01:00/5920028> a adres:Adres ;
     dcterms:isVersionOf <https://data.vlaanderen.be/id/adres/31321111> ;
-    prov:generatedAtTime "2026-11-26T16:39:37.7557262+01:00"^^xsd:dateTime ;
-    generiek:versieIdentificator "2026-11-26T16:39:37+01:00" ;
-    generiek:lokaleIdentificator "31321111" ;
-    generiek:naamruimte "https://data.vlaanderen.be/id/adres" ;
+    dcterms:created "2026-11-26T16:39:37.7557262+01:00"^^xsd:dateTime ;
+    adms:identifier [ a adms:Identifier ;
+        generiek:gestructureerdeIdentificator [ a generiek:GestructureerdeIdentificator ;
+            generiek:naamruimte "https://data.vlaanderen.be/id/adres" ;
+            generiek:lokaleIdentificator "31321111" ;
+            generiek:versieIdentificator "2026-11-26T16:39:37+01:00" ] ] ;
     ce:id "5920028" ;
     adres:heeftStraatnaam <https://data.vlaanderen.be/id/straatnaam/30587> ;
     adres:Adres.status <https://data.vlaanderen.be/id/concept/adresstatus/voorgesteld> ;
@@ -144,8 +147,8 @@ A delete becomes a member of the same shape typed `as:Tombstone`, with `as:delet
 
 ## 5. In the LDES
 
-The event stream `adresversies` (LDES 1.0) uses version ingestion: `ldes:versionOfPath dcterms:isVersionOf` and
-`ldes:timestampPath prov:generatedAtTime`. Each member is the version IRI with the blank nodes it reaches (CBD), so a
+The event stream `adres-versions` (LDES 1.0) uses version ingestion: `ldes:versionOfPath dcterms:isVersionOf` and
+`ldes:timestampPath dcterms:created`. Each member is the member IRI with the blank nodes it reaches (CBD), so a
 consumer gets exactly one full address version per member. There are no named graphs.
 
 The other two events in the fixture are a delete and an update on addresses that the pipeline has not seen (it started

@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Parser } from 'n3';
-import { membersOf, compareMembers, shapeProblems, fetchView, INTENDED } from '../ldio/compare.js';
+import { membersOf, compareMembers, shapeProblems, fetchView, toPipelineShape, INTENDED } from '../ldio/compare.js';
 
 const V = 'https://example.org/thing/1/v1';
 const parse = (nt) => new Parser({ format: 'N-Triples' }).parse(nt);
 const member = (nt) => membersOf(parse(nt), [V]);
 
-const BASE = `<${V}> <http://www.w3.org/ns/prov#generatedAtTime> "2026-01-01T00:00:00Z"^^<http://www.w3.org/2001/XMLSchema#dateTime> .
+const BASE = `<${V}> <http://purl.org/dc/terms/created> "2026-01-01T00:00:00Z"^^<http://www.w3.org/2001/XMLSchema#dateTime> .
 <${V}> <https://example.org/p> _:a .
 _:a <https://example.org/q> _:b .
 _:a <https://example.org/q> _:c .
@@ -61,4 +61,36 @@ test('fetchView follows tree:node relations and collects members', async () => {
   const { memberIris, pages: n } = await fetchView('http://s/es/v', fake);
   assert.deepEqual(memberIris, [V]);
   assert.equal(n, 2);
+});
+
+test('toPipelineShape rewrites a golden member to the member shape of the pipeline', async () => {
+  const G = 'https://data.vlaanderen.be/ns/generiek#';
+  const T = '<http://www.w3.org/1999/02/22-rdf-syntax-ns#type>';
+  const time = '"2026-01-01T00:00:00Z"^^<http://www.w3.org/2001/XMLSchema#dateTime>';
+  const golden = member(`<${V}> <http://www.w3.org/ns/prov#generatedAtTime> ${time} .
+<${V}> <https://w3id.org/cloudevents#id> "7" .
+<${V}> <${G}naamruimte> "https://example.org/thing" .
+<${V}> <${G}lokaleIdentificator> "1" .
+<${V}> <${G}versieIdentificator> "v1" .
+<${V}> <https://data.vlaanderen.be/ns/adres#Adresvoorstelling.busnummer> "2" .
+<${V}> <https://example.org/p> _:a .
+_:a <https://www.w3.org/ns/locn#geometry> "g" .
+`);
+  const M = `${V}/7`;
+  const expected = membersOf(parse(`<${M}> <http://purl.org/dc/terms/created> ${time} .
+<${M}> <https://w3id.org/cloudevents#id> "7" .
+<${M}> <http://www.w3.org/ns/adms#identifier> _:i .
+_:i ${T} <http://www.w3.org/ns/adms#Identifier> .
+_:i <${G}gestructureerdeIdentificator> _:s .
+_:s ${T} <${G}GestructureerdeIdentificator> .
+_:s <${G}naamruimte> "https://example.org/thing" .
+_:s <${G}lokaleIdentificator> "1" .
+_:s <${G}versieIdentificator> "v1" .
+<${M}> <https://data.vlaanderen.be/ns/adres#busnummer> "2" .
+<${M}> <https://example.org/p> _:a .
+_:a <http://www.w3.org/ns/locn#geometry> "g" .
+`), [M]);
+  const { unexpected } = await compareMembers(toPipelineShape(golden), expected);
+  assert.deepEqual(unexpected, []);
+  assert.throws(() => toPipelineShape(member(BASE)), /no ce:id/);
 });

@@ -1,26 +1,73 @@
 // Compares the members of the local LDES Server (feed B in LDIO) with the prototype's golden output.
-// Usage: node ldio/compare.js [--server http://localhost:8080] [--view adresversies/paged]
+// Usage: node ldio/compare.js [--server http://localhost:8080] [--view adres-versions/paged]
 //                             [--golden test/golden/adres-events.nt]
-// Members are compared per version IRI, up to blank node labels (RDF canonicalisation). Exit 1 on any
+// The golden members are first rewritten to the member shape of the pipeline (see toPipelineShape). Then members are
+// compared per member IRI, up to blank node labels (RDF canonicalisation). Exit 1 on any
 // difference that is not listed in INTENDED, on a missing or extra member, or on a member the LDES Server
 // should not have accepted (Review Focus 5: one IRI subject, every blank node referenced once, xsd:dateTime).
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import jsonld from 'jsonld';
-import { Parser, Writer } from 'n3';
+import { DataFactory, Parser, Writer } from 'n3';
 
 const TREE = 'https://w3id.org/tree#';
 const XSD_DATETIME = 'http://www.w3.org/2001/XMLSchema#dateTime';
-const PROV_GENERATED = 'http://www.w3.org/ns/prov#generatedAtTime';
+const PROV = 'http://www.w3.org/ns/prov#';
+const DCTERMS_CREATED = 'http://purl.org/dc/terms/created';
+const CE_ID = 'https://w3id.org/cloudevents#id';
+const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
+const ADMS = 'http://www.w3.org/ns/adms#';
+const ADRES = 'https://data.vlaanderen.be/ns/adres#';
+const GENERIEK = 'https://data.vlaanderen.be/ns/generiek#';
 const CF = 'https://implementatie.data.vlaanderen.be/ns/basisregisters/changefeeds#';
 
-// Triples of the golden members that the pipeline does not produce, on purpose (see README "Feed B in LDIO").
+// Triples of the golden members that the pipeline does not produce, on purpose (see README "Feeds in LDIO").
 export const INTENDED = [
   {
     predicate: CF + 'basisregisterseventtype',
     why: 'GRAR extension attribute of the envelope; the generic components carry no logic or data from it',
   },
+  {
+    predicate: PROV + 'wasRevisionOf',
+    why: 'sparql/adres-versions.rq does not copy the link from a content correction to the corrected version',
+  },
 ];
+
+// Predicates that the pipeline writes differently than the prototype.
+const RENAMED = new Map([
+  [PROV + 'generatedAtTime', DCTERMS_CREATED],
+  [ADRES + 'Adresvoorstelling.busnummer', ADRES + 'busnummer'],
+  ['https://www.w3.org/ns/locn#geometry', 'http://www.w3.org/ns/locn#geometry'],
+]);
+const IDENTIFIER_PARTS = new Set(['naamruimte', 'lokaleIdentificator', 'versieIdentificator'].map((n) => GENERIEK + n));
+
+// Rewrites golden members (prototype) to the member shape of sparql/adres-versions.rq: the member IRI ends with the
+// CloudEvent id, the identifier parts are on an adms:identifier node, and some predicates are renamed.
+export function toPipelineShape(members) {
+  const { namedNode, blankNode, quad } = DataFactory;
+  const out = new Map();
+  for (const [iri, quads] of members) {
+    const eventId = quads.find((q) => q.subject.value === iri && q.predicate.value === CE_ID)?.object.value;
+    if (eventId === undefined) throw new Error(`golden member ${iri} has no ce:id`);
+    const member = namedNode(`${iri}/${encodeURIComponent(eventId)}`);
+    const identifier = blankNode();
+    const structured = blankNode();
+    const rewritten = quads.map((q) => {
+      const onMember = q.subject.value === iri;
+      if (onMember && IDENTIFIER_PARTS.has(q.predicate.value)) return quad(structured, q.predicate, q.object);
+      const predicate = RENAMED.has(q.predicate.value) ? namedNode(RENAMED.get(q.predicate.value)) : q.predicate;
+      return quad(onMember ? member : q.subject, predicate, q.object);
+    });
+    rewritten.push(
+      quad(member, namedNode(ADMS + 'identifier'), identifier),
+      quad(identifier, namedNode(RDF_TYPE), namedNode(ADMS + 'Identifier')),
+      quad(identifier, namedNode(GENERIEK + 'gestructureerdeIdentificator'), structured),
+      quad(structured, namedNode(RDF_TYPE), namedNode(GENERIEK + 'GestructureerdeIdentificator')),
+    );
+    out.set(member.value, rewritten);
+  }
+  return out;
+}
 
 // The members of a set of quads: version IRI -> its triples (the subject and the blank nodes it reaches).
 export function membersOf(quads, memberIris) {
@@ -50,7 +97,7 @@ export function membersOf(quads, memberIris) {
 }
 
 // Review Focus 5 on one member: exactly one IRI subject, every blank node object of exactly one triple,
-// and prov:generatedAtTime typed xsd:dateTime.
+// and dcterms:created typed xsd:dateTime.
 export function shapeProblems(quads) {
   const problems = [];
   const iriSubjects = new Set(quads.filter((q) => q.subject.termType === 'NamedNode').map((q) => q.subject.value));
@@ -59,9 +106,9 @@ export function shapeProblems(quads) {
   for (const q of quads) if (q.object.termType === 'BlankNode') refs.set(q.object.value, (refs.get(q.object.value) ?? 0) + 1);
   for (const q of quads) if (q.subject.termType === 'BlankNode' && !refs.has(q.subject.value)) refs.set(q.subject.value, 0);
   for (const [b, n] of refs) if (n !== 1) problems.push(`blank node ${b} referenced ${n} times`);
-  const times = quads.filter((q) => q.predicate.value === PROV_GENERATED);
+  const times = quads.filter((q) => q.predicate.value === DCTERMS_CREATED);
   if (times.length !== 1 || times[0].object.datatype?.value !== XSD_DATETIME) {
-    problems.push('prov:generatedAtTime missing, repeated or not xsd:dateTime');
+    problems.push('dcterms:created missing, repeated or not xsd:dateTime');
   }
   return problems;
 }
@@ -133,10 +180,10 @@ async function main(argv) {
     return i === -1 ? fallback : argv[i + 1];
   };
   const server = opt('--server', 'http://localhost:8080');
-  const view = opt('--view', 'adresversies/paged');
+  const view = opt('--view', 'adres-versions/paged');
   const goldenPath = opt('--golden', fileURLToPath(new URL('../test/golden/adres-events.nt', import.meta.url)));
 
-  const golden = goldenMembers(goldenPath);
+  const golden = toPipelineShape(goldenMembers(goldenPath));
   const { quads, memberIris, pages } = await fetchView(`${server}/${view}`);
   const actual = membersOf(quads, memberIris);
   console.log(`golden: ${golden.size} member(s); LDES Server: ${actual.size} member(s) on ${pages} page(s)`);

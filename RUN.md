@@ -11,7 +11,8 @@ Set `GRAR_API_KEY` in a `.env` file next to `docker-compose.yml` in `ldio`.
 
 ## LDES Client
 
-1. `npx ldes-client --follow http://127.0.0.1:8080/adresversies/paged`
+1. `npx ldes-client --follow http://localhost:8080/adres-versions/paged` (`localhost`, not `127.0.0.1`: the IRIs in the
+   stream use that host name)
 
 # Available feeds
 

@@ -1,9 +1,0 @@
-@prefix tree:   <https://w3id.org/tree#> .
-@prefix xsd:    <http://www.w3.org/2001/XMLSchema#> .
-@prefix postinfo: <http://localhost:8080/postinfoversies/> .
-
-postinfo:paged tree:viewDescription [
-    a tree:fragmentationStrategy ;
-    tree:fragmentationStrategy () ;
-    tree:pageSize "100"^^xsd:int
-] .

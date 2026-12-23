@@ -1,4 +1,4 @@
-# Feed A for adres: CloudEvents pages -> payload RDF -> events -> LDES Server.
+# Feed A for adres: CloudEvents pages -> events (payload as one JSON literal) -> LDES Server.
 name: feed-a-adres-events
 description: "GRAR adressen change feed events in an LDES Server"
 input:
