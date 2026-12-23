@@ -1,0 +1,18 @@
+PREFIX ce:      <https://w3id.org/cloudevents#>
+PREFIX dcterms: <http://purl.org/dc/terms/>
+
+CONSTRUCT {
+  ?event a                   ce:CloudEvent;
+         dcterms:isVersionOf ?event;
+         dcterms:created     ?created;
+         ?p                  ?o.
+}
+WHERE {
+  # Find the event and all of its own properties
+  ?e ce:id   ?id;
+     ce:time ?created;
+     ?p      ?o.
+
+  # Build its URN from source + id
+  BIND(IRI(CONCAT("urn:basisregisters:grar:wijziging:gemeente:", ENCODE_FOR_URI(STR(?id)))) AS ?event)
+}

@@ -4,10 +4,13 @@
 @prefix dcterms: <http://purl.org/dc/terms/> .
 @prefix prov:    <http://www.w3.org/ns/prov#> .
 @prefix server:  <http://localhost:8080/> .
+@prefix postinfo-versions:  <http://localhost:8080/postinfo-versions/> .
 
 # Version ingestion: the pipeline sends version objects with GRAR's own time (ldes:createVersions false).
-server:adresversies a ldes:EventStream ;
-    ldes:timestampPath prov:generatedAtTime ;
+server:postinfo-versions a ldes:EventStream ;
+    ldes:timestampPath dcterms:created ;
     ldes:versionOfPath dcterms:isVersionOf ;
     ldes:createVersions false ;
-    tree:shape [ a sh:NodeShape ] .
+    tree:shape postinfo-versions:shape .
+
+ postinfo-versions:shape a sh:NodeShape .

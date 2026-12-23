@@ -1,0 +1,49 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@protected": true,
+    "generiek": "https://data.vlaanderen.be/ns/generiek#",
+    "cf": "https://implementatie.data.vlaanderen.be/ns/basisregisters/changefeeds#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#",
+    "adres": "https://data.vlaanderen.be/ns/adres#",
+    "adres-implementatie": "https://implementatie.data.vlaanderen.be/ns/grar/adres#",
+    "prov": "http://www.w3.org/ns/prov#",
+    "nisCodes": { "@id": "cf:nisCodes", "@container": "@set" },
+    "invloedOpHuidigeToestand": "cf:invloedOpHuidigeToestand",
+    "reden": "cf:reden",
+    "correctieCategorie": "cf:correctieCategorie",
+    "corrigeert": {
+      "@id": "cf:correctie",
+      "@context": { "id": "cf:corrigeertId", "time": "cf:corrigeertTijdstip" }
+    },
+    "vanId": { "@id": "cf:vanId", "@type": "@id" },
+    "naarId": { "@id": "cf:naarId", "@type": "@id" },
+    "naarIds": { "@id": "cf:naarId", "@type": "@id", "@container": "@set" },
+    "transformatie": "cf:transformatie",
+    "objectId": "generiek:lokaleIdentificator",
+    "naamruimte": { "@id": "generiek:naamruimte", "@type": "xsd:anyURI" },
+    "versieId": "generiek:versieIdentificator",
+    "attributen": {
+      "@id": "cf:attribuut",
+      "@container": "@set",
+      "@context": {
+        "naam": "@type",
+        "oudeWaarde": "cf:oudeWaarde",
+        "nieuweWaarde": "cf:nieuweWaarde",
+        "foutieveWaarde": "cf:foutieveWaarde",
+        "status": {
+          "@id": "adres-implementatie:Gemeente.status",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" },
+            "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
+          }
+        },
+        "officieleTaal": { "@id": "adres-implementatie:officieleTaal", "@container": "@set" },
+        "faciliteitenTaal": { "@id": "adres-implementatie:faciliteitenTaal", "@container": "@set" },
+        "gemeentenaam": { "@id": "rdfs:label", "@container": "@set" }
+      }
+    }
+  }
+}

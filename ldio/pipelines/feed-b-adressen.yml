@@ -2,11 +2,11 @@
 # Literal values: in this setup ${VAR:default} placeholders reached the components unresolved (seen in
 # Hibernate's settings), so local test values are written out.
 name: feed-b-adressen
-description: "GRAR address change feed to OSLO address versions in an LDES Server"
+description: "GRAR adressen change feed to OSLO address versions in an LDES Server"
 input:
   name: Ldio:CloudEventsHttpIn
   config:
-    url: http://host.docker.internal:8090/adressen
+    url: https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/adressen
     # The envelope context is set here instead of taken from a Link header: the CloudEvents context PURI on w3id.org
     # is not available (yet), so the feed carries no usable Link header. This file maps `data` as @json.
     envelope-context: /ldio/contexts/envelope.jsonld
@@ -18,13 +18,17 @@ input:
       url: jdbc:postgresql://postgres:5432/ldio
       username: ldio
       password: ldio
+    auth:
+      type: API_KEY
+      api-key-header: x-api-key
+      api-key: ${GRAR_API_KEY}
 transformers:
   - name: Ldio:CloudEventsPayloadParser
     config:
       payload-contexts.0.dataschema: https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json
-      payload-contexts.0.context: /ldio/contexts/wijzigingen-payload.jsonld
-      payload-contexts.1.dataschema: https://docs.basisregisters.vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres.json
-      payload-contexts.1.context: /ldio/contexts/wijzigingen-payload.jsonld
+      payload-contexts.0.context: /ldio/contexts/adres-versions.jsonld
+      payload-contexts.1.dataschema: https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/adres/2026-01-21/adres-transform.json
+      payload-contexts.1.context: /ldio/contexts/adres-versions.jsonld
   - name: Ldio:ChangeEventVersionCreator
     config:
       state: postgres
@@ -33,16 +37,15 @@ transformers:
         url: jdbc:postgresql://postgres:5432/ldio
         username: ldio
         password: ldio
-  # Ldio:SparqlConstructTransformer is the registered name of the component the docs call SparqlConstruct.
   - name: Ldio:SparqlConstructTransformer
     config:
-      query: /ldio/sparql/adres-positie-anker.rq
+      query: /ldio/sparql/adres-versions-anker.rq
       infer: true
   - name: Ldio:SparqlConstructTransformer
     config:
-      query: /ldio/sparql/adres.rq
+      query: /ldio/sparql/adres-versions.rq
 outputs:
   - name: Ldio:HttpOut
     config:
-      endpoint: http://ldes-server:8080/adresversies
+      endpoint: http://ldes-server:8080/adres-versions
       continueOnFail: false

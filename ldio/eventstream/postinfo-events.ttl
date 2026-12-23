@@ -1,0 +1,13 @@
+@prefix ldes:    <https://w3id.org/ldes#> .
+@prefix tree:    <https://w3id.org/tree#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix sh:      <http://www.w3.org/ns/shacl#> .
+@prefix server:  <http://localhost:8080/> .
+@prefix postinfo-events:  <http://localhost:8080/postinfo-events/> .
+
+server:postinfo-events a ldes:EventStream ;
+    ldes:timestampPath dcterms:created ;
+    ldes:versionOfPath dcterms:isVersionOf ;
+    tree:shape postinfo-events:shape .
+
+postinfo-events:shape a sh:NodeShape .

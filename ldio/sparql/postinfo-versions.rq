@@ -1,0 +1,75 @@
+PREFIX rdf:                 <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX adres:               <https://data.vlaanderen.be/ns/adres#>
+PREFIX adres-implementatie: <https://implementatie.data.vlaanderen.be/ns/grar/adres#>
+PREFIX generiek:            <https://data.vlaanderen.be/ns/generiek#>
+PREFIX dcterms:             <http://purl.org/dc/terms/>
+PREFIX prov:                <http://www.w3.org/ns/prov#>
+PREFIX as:                  <https://www.w3.org/ns/activitystreams#>
+PREFIX ce:                  <https://w3id.org/cloudevents#>
+PREFIX xsd:                 <http://www.w3.org/2001/XMLSchema#>
+PREFIX adms:                <http://www.w3.org/ns/adms#>
+
+# The member IRI is made per event (version IRI + "/" + CloudEvent id). GRAR gives several events of one object the
+# same versieId (e.g. registered, realized and each added postnaam), so the version IRI alone is not unique, and the
+# LDES Server ignores a member whose subject it already has (HTTP 200, "Duplicate members detected"): only the first,
+# still incomplete version would be kept.
+# Blank nodes made here (BNODE()) are new for every result row. So the identifier, with all the triples
+# that point at it, is made in the branch that has exactly one row per version.
+CONSTRUCT {
+  ?member rdf:type ?type ;
+     as:formerType ?formerType ;
+     as:deleted ?deleted ;
+     dcterms:isVersionOf ?object ;
+     dcterms:created ?time ;
+     adms:identifier ?identificator ;
+     ce:id ?eventId ;
+     ?postinfoPredicate ?postinfoValue .
+  ?identificator rdf:type adms:Identifier ;
+                 generiek:gestructureerdeIdentificator ?gestructureerdeIdentificator .
+  ?gestructureerdeIdentificator rdf:type generiek:GestructureerdeIdentificator ;
+                                generiek:naamruimte ?naamruimte ;
+                                generiek:lokaleIdentificator ?objectId ;
+                                generiek:versieIdentificator ?versieId .
+}
+WHERE {
+  ?v dcterms:isVersionOf ?object ;
+     prov:generatedAtTime ?time ;
+     generiek:versieIdentificator ?versieId ;
+     generiek:lokaleIdentificator ?objectId ;
+     ce:id ?eventId .
+  # The namespace is the object IRI without its last segment (object IRI = namespace + "/" + object id).
+  BIND(REPLACE(STR(?object), "/[^/]*$", "") AS ?naamruimte)
+  BIND(IRI(CONCAT(STR(?v), "/", ENCODE_FOR_URI(STR(?eventId)))) AS ?member)
+  OPTIONAL {
+    ?v rdf:type as:Tombstone ;
+       as:deleted ?deleted .
+    BIND(adres:Postinfo AS ?formerType)
+  }
+  BIND(IF(BOUND(?deleted), as:Tombstone, adres:Postinfo) AS ?type)
+  {
+    # Attributes on the Postinfo: the context already uses the final predicates, so they are copied as they are.
+    VALUES (?postinfoPredicate ?kind) {
+      (adres:postcode                       "string")
+      (adres:postnaam                       "langString")
+      (adres-implementatie:nuts3            "string")
+      (adres-implementatie:Postinfo.status  "iri")
+      (prov:wasAttributedTo                 "iri")
+    }
+    ?v ?postinfoPredicate ?postinfoValue .
+    FILTER(
+      (?kind = "string"     && isLiteral(?postinfoValue) && LANG(?postinfoValue) = ""
+                            && DATATYPE(?postinfoValue) = xsd:string) ||
+      (?kind = "langString" && isLiteral(?postinfoValue) && LANG(?postinfoValue) != "") ||
+      (?kind = "iri"        && isIRI(?postinfoValue)
+                            && REGEX(STR(?postinfoValue), "^https?://[^<>\"{}|^`\\\\\\s]+$"))
+    )
+  }
+  UNION
+  {
+    # The identifier: one row per version. This branch also keeps a version without attributes (e.g. a tombstone).
+    # ?v is matched again because a UNION branch is evaluated before it is joined with the patterns above.
+    ?v dcterms:isVersionOf ?object .
+    BIND(BNODE() AS ?identificator)
+    BIND(BNODE() AS ?gestructureerdeIdentificator)
+  }
+}

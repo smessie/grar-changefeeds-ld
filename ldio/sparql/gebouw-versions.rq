@@ -1,0 +1,88 @@
+PREFIX rdf:      <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX gebouw:   <https://data.vlaanderen.be/ns/gebouw#>
+PREFIX generiek: <https://data.vlaanderen.be/ns/generiek#>
+PREFIX dcterms:  <http://purl.org/dc/terms/>
+PREFIX prov:     <http://www.w3.org/ns/prov#>
+PREFIX as:       <https://www.w3.org/ns/activitystreams#>
+PREFIX ce:       <https://w3id.org/cloudevents#>
+PREFIX xsd:      <http://www.w3.org/2001/XMLSchema#>
+PREFIX sf:       <http://www.opengis.net/ont/sf#>
+PREFIX geo:      <http://www.opengis.net/ont/geosparql#>
+PREFIX adms:     <http://www.w3.org/ns/adms#>
+
+# Step 2 of 2. The member IRI is made per event (version IRI + "/" + CloudEvent id). GRAR gives several events of one
+# object the same versieId (it has second precision), so the version IRI alone is not unique, and the LDES Server
+# ignores a member whose subject it already has (HTTP 200, "Duplicate members detected").
+# Blank nodes made here (BNODE()) are new for every result row, so the identifier is made in the branch that has
+# exactly one row per version. The 2DGebouwgeometrie node is the anchor that step 1 put in the data, and the polygons
+# are blank nodes from the data: both keep their identity in every row.
+CONSTRUCT {
+  ?member rdf:type ?type ;
+     as:formerType ?formerType ;
+     as:deleted ?deleted ;
+     dcterms:isVersionOf ?object ;
+     dcterms:created ?time ;
+     adms:identifier ?identificator ;
+     ce:id ?eventId ;
+     gebouw:Gebouw.status ?status ;
+     gebouw:Gebouw.geometrie ?geometrie2D .
+  ?geometrie2D rdf:type gebouw:2DGebouwgeometrie ;
+               ?geometriePredicate ?geometrieValue .
+  ?polygoon ?polygoonPredicate ?polygoonValue .
+  ?identificator rdf:type adms:Identifier ;
+                 generiek:gestructureerdeIdentificator ?gestructureerdeIdentificator .
+  ?gestructureerdeIdentificator rdf:type generiek:GestructureerdeIdentificator ;
+                                generiek:naamruimte ?naamruimte ;
+                                generiek:lokaleIdentificator ?objectId ;
+                                generiek:versieIdentificator ?versieId .
+}
+WHERE {
+  ?v dcterms:isVersionOf ?object ;
+     prov:generatedAtTime ?time ;
+     generiek:versieIdentificator ?versieId ;
+     generiek:lokaleIdentificator ?objectId ;
+     ce:id ?eventId .
+  # The namespace is the object IRI without its last segment (object IRI = namespace + "/" + object id).
+  BIND(REPLACE(STR(?object), "/[^/]*$", "") AS ?naamruimte)
+  BIND(IRI(CONCAT(STR(?v), "/", ENCODE_FOR_URI(STR(?eventId)))) AS ?member)
+  OPTIONAL {
+    ?v rdf:type as:Tombstone ;
+       as:deleted ?deleted .
+    BIND(gebouw:Gebouw AS ?formerType)
+  }
+  BIND(IF(BOUND(?deleted), as:Tombstone, gebouw:Gebouw) AS ?type)
+  {
+    # The status, copied as it is.
+    ?v gebouw:Gebouw.status ?status .
+    FILTER(isIRI(?status) && REGEX(STR(?status), "^https?://[^<>\"{}|^`\\\\\\s]+$"))
+  }
+  UNION
+  {
+    # The method, on the 2DGebouwgeometrie node (the anchor).
+    ?v gebouw:methode ?geometrieValue ;
+       <urn:x-grar-changefeeds-ld:geometrie> ?geometrie2D .
+    FILTER(isIRI(?geometrieValue) && REGEX(STR(?geometrieValue), "^https?://[^<>\"{}|^`\\\\\\s]+$"))
+    BIND(gebouw:methode AS ?geometriePredicate)
+  }
+  UNION
+  {
+    # Every polygon (one sf:Polygon with exactly one geo:asGML literal): linked from the 2DGebouwgeometrie node and
+    # copied as it is.
+    ?v gebouw:geometrie ?polygoon ;
+       <urn:x-grar-changefeeds-ld:geometrie> ?geometrie2D .
+    FILTER(isBlank(?polygoon) && EXISTS { ?polygoon rdf:type sf:Polygon }
+           && NOT EXISTS { ?polygoon geo:asGML ?g1, ?g2 FILTER(!sameTerm(?g1, ?g2)) }
+           && EXISTS { ?polygoon geo:asGML ?gml FILTER(isLiteral(?gml) && DATATYPE(?gml) = geo:gmlLiteral) })
+    ?polygoon ?polygoonPredicate ?polygoonValue .
+    BIND(gebouw:geometrie AS ?geometriePredicate)
+    BIND(?polygoon AS ?geometrieValue)
+  }
+  UNION
+  {
+    # The identifier: one row per version. This branch also keeps a version without attributes (e.g. a tombstone).
+    # ?v is matched again because a UNION branch is evaluated before it is joined with the patterns above.
+    ?v dcterms:isVersionOf ?object .
+    BIND(BNODE() AS ?identificator)
+    BIND(BNODE() AS ?gestructureerdeIdentificator)
+  }
+}

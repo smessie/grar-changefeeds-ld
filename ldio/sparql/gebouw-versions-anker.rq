@@ -1,0 +1,15 @@
+# Step 1 of 2 (with infer: true, so the version is kept): adds one blank node per version that has a geometry method
+# or geometry, as the anchor for the gebouw:2DGebouwgeometrie node of gebouw-versions.rq. A blank node in a CONSTRUCT
+# template (and BNODE(...)) is new for every solution, so gebouw-versions.rq could not otherwise put the method and
+# every polygon on one 2DGebouwgeometrie node; a blank node that is already in the data keeps its identity.
+PREFIX dcterms: <http://purl.org/dc/terms/>
+PREFIX gebouw:  <https://data.vlaanderen.be/ns/gebouw#>
+
+CONSTRUCT { ?v <urn:x-grar-changefeeds-ld:geometrie> [] }
+WHERE {
+  ?v dcterms:isVersionOf ?object .
+  FILTER EXISTS {
+    VALUES ?attribute { gebouw:methode gebouw:geometrie }
+    ?v ?attribute ?value .
+  }
+}

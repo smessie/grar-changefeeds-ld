@@ -1,0 +1,86 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@protected": true,
+    "generiek": "https://data.vlaanderen.be/ns/generiek#",
+    "cf": "https://implementatie.data.vlaanderen.be/ns/basisregisters/changefeeds#",
+    "geo": "http://www.opengis.net/ont/geosparql#",
+    "sf": "http://www.opengis.net/ont/sf#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#",
+    "locn": "http://www.w3.org/ns/locn#",
+    "dcterms": "http://purl.org/dc/terms/",
+    "gebouw": "https://data.vlaanderen.be/ns/gebouw#",
+    "gebouw-implementatie": "https://implementatie.data.vlaanderen.be/ns/grar/gebouw#",
+    "nisCodes": { "@id": "cf:nisCodes", "@container": "@set" },
+    "invloedOpHuidigeToestand": "cf:invloedOpHuidigeToestand",
+    "reden": "cf:reden",
+    "correctieCategorie": "cf:correctieCategorie",
+    "corrigeert": {
+      "@id": "cf:correctie",
+      "@context": { "id": "cf:corrigeertId", "time": "cf:corrigeertTijdstip" }
+    },
+    "vanId": { "@id": "cf:vanId", "@type": "@id" },
+    "naarId": { "@id": "cf:naarId", "@type": "@id" },
+    "naarIds": { "@id": "cf:naarId", "@type": "@id", "@container": "@set" },
+    "transformatie": "cf:transformatie",
+    "objectId": "generiek:lokaleIdentificator",
+    "naamruimte": { "@id": "generiek:naamruimte", "@type": "xsd:anyURI" },
+    "versieId": "generiek:versieIdentificator",
+    "attributen": {
+      "@id": "cf:attribuut",
+      "@container": "@set",
+      "@context": {
+        "naam": "@type",
+        "oudeWaarde": "cf:oudeWaarde",
+        "nieuweWaarde": "cf:nieuweWaarde",
+        "foutieveWaarde": "cf:foutieveWaarde",
+        "status": {
+          "@id": "gebouw:Gebouweenheid.status",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" },
+            "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
+          }
+        },
+        "functie": {
+          "@id": "gebouw:functie",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" },
+            "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
+          }
+        },
+        "positie.methode": {
+          "@id": "generiek:methode",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" },
+            "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
+          }
+        },
+        "positie.specificatie": {
+          "@id": "generiek:specificatie",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" },
+            "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
+          }
+        },
+        "positie.geometrie": { "@id": "locn:geometry", "@container": "@set" },
+        "isDeelVan": {
+          "@id": "dcterms:isPartOf",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" },
+            "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
+          }
+        },
+        "afwijkingVastgesteld": "gebouw-implementatie:afwijkingVastgesteld",
+        "toegekendAdres": { "@id": "gebouw-implementatie:toegekendAdres", "@container": "@set" }
+      }
+    },
+    "gml": { "@id": "geo:asGML", "@type": "geo:gmlLiteral" },
+    "Punt": "sf:Point",
+    "Polygoon": "sf:Polygon"
+  }
+}

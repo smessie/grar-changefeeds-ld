@@ -25,5 +25,34 @@ post() {
   esac
 }
 
-post /admin/api/v1/eventstreams "$here/eventstream/adresversies.ttl"
-post /admin/api/v1/eventstreams/adresversies/views "$here/eventstream/adresversies-view.ttl"
+# Feed A: CloudEvent streams as an LDES
+post /admin/api/v1/eventstreams "$here/eventstream/adres-events.ttl"
+post /admin/api/v1/eventstreams/adres-events/views "$here/eventstream/adres-events-view.ttl"
+post /admin/api/v1/eventstreams "$here/eventstream/gemeente-events.ttl"
+post /admin/api/v1/eventstreams/gemeente-events/views "$here/eventstream/gemeente-events-view.ttl"
+post /admin/api/v1/eventstreams "$here/eventstream/straatnaam-events.ttl"
+post /admin/api/v1/eventstreams/straatnaam-events/views "$here/eventstream/straatnaam-events-view.ttl"
+post /admin/api/v1/eventstreams "$here/eventstream/postinfo-events.ttl"
+post /admin/api/v1/eventstreams/postinfo-events/views "$here/eventstream/postinfo-events-view.ttl"
+post /admin/api/v1/eventstreams "$here/eventstream/perceel-events.ttl"
+post /admin/api/v1/eventstreams/perceel-events/views "$here/eventstream/perceel-events-view.ttl"
+post /admin/api/v1/eventstreams "$here/eventstream/gebouw-events.ttl"
+post /admin/api/v1/eventstreams/gebouw-events/views "$here/eventstream/gebouw-events-view.ttl"
+post /admin/api/v1/eventstreams "$here/eventstream/gebouweenheid-events.ttl"
+post /admin/api/v1/eventstreams/gebouweenheid-events/views "$here/eventstream/gebouweenheid-events-view.ttl"
+
+# Feed B: Versioned object streams as an LDES
+post /admin/api/v1/eventstreams "$here/eventstream/adres-versions.ttl"
+post /admin/api/v1/eventstreams/adres-versions/views "$here/eventstream/adres-versions-view.ttl"
+post /admin/api/v1/eventstreams "$here/eventstream/gemeente-versions.ttl"
+post /admin/api/v1/eventstreams/gemeente-versions/views "$here/eventstream/gemeente-versions-view.ttl"
+post /admin/api/v1/eventstreams "$here/eventstream/straatnaam-versions.ttl"
+post /admin/api/v1/eventstreams/straatnaam-versions/views "$here/eventstream/straatnaam-versions-view.ttl"
+post /admin/api/v1/eventstreams "$here/eventstream/postinfo-versions.ttl"
+post /admin/api/v1/eventstreams/postinfo-versions/views "$here/eventstream/postinfo-versions-view.ttl"
+post /admin/api/v1/eventstreams "$here/eventstream/perceel-versions.ttl"
+post /admin/api/v1/eventstreams/perceel-versions/views "$here/eventstream/perceel-versions-view.ttl"
+post /admin/api/v1/eventstreams "$here/eventstream/gebouw-versions.ttl"
+post /admin/api/v1/eventstreams/gebouw-versions/views "$here/eventstream/gebouw-versions-view.ttl"
+post /admin/api/v1/eventstreams "$here/eventstream/gebouweenheid-versions.ttl"
+post /admin/api/v1/eventstreams/gebouweenheid-versions/views "$here/eventstream/gebouweenheid-versions-view.ttl"

@@ -1,0 +1,51 @@
+# Feed B for building units: CloudEvents pages -> payload RDF -> full versions -> OSLO (SPARQL) -> LDES Server.
+# Literal values: in this setup ${VAR:default} placeholders reached the components unresolved (seen in
+# Hibernate's settings), so local test values are written out.
+name: feed-b-gebouweenheden
+description: "GRAR gebouweenheden change feed to OSLO building unit versions in an LDES Server"
+input:
+  name: Ldio:CloudEventsHttpIn
+  config:
+    url: https://api.basisregisters.staging-vlaanderen.be/v3/feeds/wijzigingen/gebouweenheden
+    # The envelope context is set here instead of taken from a Link header: the CloudEvents context PURI on w3id.org
+    # is not available (yet), so the feed carries no usable Link header. This file maps `data` as @json.
+    envelope-context: /ldio/contexts/envelope.jsonld
+    start-page: 1
+    interval: PT10S
+    state: postgres
+    keep-state: true
+    postgres:
+      url: jdbc:postgresql://postgres:5432/ldio
+      username: ldio
+      password: ldio
+    auth:
+      type: API_KEY
+      api-key-header: x-api-key
+      api-key: ${GRAR_API_KEY}
+transformers:
+  - name: Ldio:CloudEventsPayloadParser
+    config:
+      payload-contexts.0.dataschema: https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/gebouweenheid/2026-01-21/gebouweenheid.json
+      payload-contexts.0.context: /ldio/contexts/gebouweenheid-versions.jsonld
+      payload-contexts.1.dataschema: https://docs.basisregisters.staging-vlaanderen.be/schemas/feeds/wijzigingen/gebouweenheid/2026-01-21/gebouweenheid-transform.json
+      payload-contexts.1.context: /ldio/contexts/gebouweenheid-versions.jsonld
+  - name: Ldio:ChangeEventVersionCreator
+    config:
+      state: postgres
+      keep-state: true
+      postgres:
+        url: jdbc:postgresql://postgres:5432/ldio
+        username: ldio
+        password: ldio
+  - name: Ldio:SparqlConstructTransformer
+    config:
+      query: /ldio/sparql/gebouweenheid-versions-anker.rq
+      infer: true
+  - name: Ldio:SparqlConstructTransformer
+    config:
+      query: /ldio/sparql/gebouweenheid-versions.rq
+outputs:
+  - name: Ldio:HttpOut
+    config:
+      endpoint: http://ldes-server:8080/gebouweenheid-versions
+      continueOnFail: false

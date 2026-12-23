@@ -1,0 +1,12 @@
+# Step 1 of 2 (with infer: true, so the version is kept): adds one blank node per version that has a gemeentenaam,
+# as the anchor for the adres:Gemeentenaam node of gemeente-versions.rq. A blank node in a CONSTRUCT template (and
+# BNODE(...)) is new for every solution, so gemeente-versions.rq could not otherwise put every name on one
+# Gemeentenaam node; a blank node that is already in the data keeps its identity.
+PREFIX dcterms: <http://purl.org/dc/terms/>
+PREFIX rdfs:    <http://www.w3.org/2000/01/rdf-schema#>
+
+CONSTRUCT { ?v <urn:x-grar-changefeeds-ld:gemeentenaam> [] }
+WHERE {
+  ?v dcterms:isVersionOf ?object .
+  FILTER EXISTS { ?v rdfs:label ?naam }
+}

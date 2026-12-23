@@ -1,0 +1,102 @@
+PREFIX rdf:      <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX adres:    <https://data.vlaanderen.be/ns/adres#>
+PREFIX generiek: <https://data.vlaanderen.be/ns/generiek#>
+PREFIX locn:     <http://www.w3.org/ns/locn#>
+PREFIX dcterms:  <http://purl.org/dc/terms/>
+PREFIX prov:     <http://www.w3.org/ns/prov#>
+PREFIX as:       <https://www.w3.org/ns/activitystreams#>
+PREFIX ce:       <https://w3id.org/cloudevents#>
+PREFIX xsd:      <http://www.w3.org/2001/XMLSchema#>
+PREFIX sf:       <http://www.opengis.net/ont/sf#>
+PREFIX geo:      <http://www.opengis.net/ont/geosparql#>
+PREFIX adms:     <http://www.w3.org/ns/adms#>
+
+# The member IRI is made per event (version IRI + "/" + CloudEvent id). GRAR can give several events of one object
+# the same versieId, so the version IRI alone is not unique, and the LDES Server ignores a member whose subject it
+# already has (HTTP 200, "Duplicate members detected"): only the first, still incomplete version would be kept.
+CONSTRUCT {
+  ?member rdf:type ?type ;
+     as:formerType ?formerType ;
+     as:deleted ?deleted ;
+     dcterms:isVersionOf ?object ;
+     dcterms:created ?time ;
+     adms:identifier ?identificator ;
+     ce:id ?eventId ;
+     ?addressPredicate ?addressValue ;
+     adres:positie ?pos .
+  ?pos rdf:type generiek:GeografischePositie ;
+       ?positionPredicate ?positionValue .
+  ?geometry ?geometryPredicate ?geometryValue .
+  ?identificator rdf:type adms:Identifier ;
+                 generiek:gestructureerdeIdentificator ?gestructureerdeIdentificator .
+  ?gestructureerdeIdentificator rdf:type generiek:GestructureerdeIdentificator ;
+                                generiek:naamruimte ?naamruimte ;
+                                generiek:lokaleIdentificator ?objectId ;
+                                generiek:versieIdentificator ?versieId .
+}
+WHERE {
+  ?v dcterms:isVersionOf ?object ;
+     prov:generatedAtTime ?time ;
+     generiek:versieIdentificator ?versieId ;
+     generiek:lokaleIdentificator ?objectId ;
+     ce:id ?eventId .
+  # The namespace is the object IRI without its last segment (object IRI = namespace + "/" + object id).
+  BIND(REPLACE(STR(?object), "/[^/]*$", "") AS ?naamruimte)
+  BIND(IRI(CONCAT(STR(?v), "/", ENCODE_FOR_URI(STR(?eventId)))) AS ?member)
+  OPTIONAL {
+    ?v rdf:type as:Tombstone ;
+       as:deleted ?deleted .
+    BIND(adres:Adres AS ?formerType)
+  }
+  BIND(IF(BOUND(?deleted), as:Tombstone, adres:Adres) AS ?type)
+  {
+    # Attributes on the address: the context already uses the final predicates, so they are copied as they are.
+    VALUES (?addressPredicate ?kind) {
+      (adres:huisnummer          "string")
+      (adres:busnummer           "string")
+      (adres:Adres.status        "iri")
+      (adres:heeftStraatnaam     "iri")
+      (adres:heeftGemeentenaam   "iri")
+      (adres:heeftPostinfo       "iri")
+      (adres:officieelToegekend  "boolean")
+    }
+    ?v ?addressPredicate ?addressValue .
+    FILTER(
+      (?kind = "string"  && isLiteral(?addressValue) && LANG(?addressValue) = ""
+                         && DATATYPE(?addressValue) = xsd:string) ||
+      (?kind = "boolean" && isLiteral(?addressValue) && DATATYPE(?addressValue) = xsd:boolean) ||
+      (?kind = "iri"     && isIRI(?addressValue)
+                         && REGEX(STR(?addressValue), "^https?://[^<>\"{}|^`\\\\\\s]+$"))
+    )
+  }
+  UNION
+  {
+    # Method and specification arrive as generiek: terms from the context.
+    VALUES ?positionPredicate { generiek:methode generiek:specificatie }
+    ?v ?positionPredicate ?positionValue ;
+       <urn:x-grar-changefeeds-ld:positie> ?pos .
+    FILTER(isIRI(?positionValue) && REGEX(STR(?positionValue), "^https?://[^<>\"{}|^`\\\\\\s]+$"))
+  }
+  UNION
+  {
+    # The geometry (one sf:Point with exactly one geo:asGML): linked from the position and copied as it is.
+    ?v locn:geometry ?geometry ;
+       <urn:x-grar-changefeeds-ld:positie> ?pos .
+    FILTER(isBlank(?geometry) && EXISTS { ?geometry rdf:type sf:Point }
+           && NOT EXISTS { ?geometry geo:asGML ?g1, ?g2 FILTER(!sameTerm(?g1, ?g2)) }
+           && EXISTS { ?geometry geo:asGML ?gml FILTER(isLiteral(?gml) && DATATYPE(?gml) = geo:gmlLiteral) })
+    ?geometry ?geometryPredicate ?geometryValue .
+    BIND(locn:geometry AS ?positionPredicate)
+    BIND(?geometry AS ?positionValue)
+  }
+  UNION
+  {
+    # Exactly one row per version: creates the identifier nodes once, and keeps a version
+    # without mapped attributes (e.g. a tombstone). Blank nodes made in the other branches
+    # would be repeated for every attribute row. ?v is matched again because a UNION branch
+    # is evaluated before it is joined with the patterns above.
+    ?v dcterms:isVersionOf ?object .
+    BIND(BNODE() AS ?identificator)
+    BIND(BNODE() AS ?gestructureerdeIdentificator)
+  }
+}

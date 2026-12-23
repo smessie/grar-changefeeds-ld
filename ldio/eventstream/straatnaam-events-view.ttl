@@ -1,0 +1,9 @@
+@prefix tree:   <https://w3id.org/tree#> .
+@prefix xsd:    <http://www.w3.org/2001/XMLSchema#> .
+@prefix straatnaam-events: <http://localhost:8080/straatnaam-events/> .
+
+straatnaam-events:paged tree:viewDescription [
+    a tree:fragmentationStrategy ;
+    tree:fragmentationStrategy () ;
+    tree:pageSize "100"^^xsd:int
+] .

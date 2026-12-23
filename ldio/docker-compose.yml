@@ -54,6 +54,8 @@ services:
       - "127.0.0.1:8081:8080"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    environment:
+      GRAR_API_KEY: ${GRAR_API_KEY:?Set GRAR_API_KEY in .env}
     depends_on:
       postgres:
         condition: service_healthy

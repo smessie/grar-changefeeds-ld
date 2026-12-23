@@ -1,0 +1,94 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "@protected": true,
+    "generiek": "https://data.vlaanderen.be/ns/generiek#",
+    "cf": "https://implementatie.data.vlaanderen.be/ns/basisregisters/changefeeds#",
+    "geo": "http://www.opengis.net/ont/geosparql#",
+    "sf": "http://www.opengis.net/ont/sf#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#",
+    "locn": "http://www.w3.org/ns/locn#",
+    "adres": "https://data.vlaanderen.be/ns/adres#",
+    "prov": "http://www.w3.org/ns/prov#",
+    "nisCodes": { "@id": "cf:nisCodes", "@container": "@set" },
+    "invloedOpHuidigeToestand": "cf:invloedOpHuidigeToestand",
+    "reden": "cf:reden",
+    "correctieCategorie": "cf:correctieCategorie",
+    "corrigeert": {
+      "@id": "cf:correctie",
+      "@context": { "id": "cf:corrigeertId", "time": "cf:corrigeertTijdstip" }
+    },
+    "vanId": { "@id": "cf:vanId", "@type": "@id" },
+    "naarId": { "@id": "cf:naarId", "@type": "@id" },
+    "naarIds": { "@id": "cf:naarId", "@type": "@id", "@container": "@set" },
+    "transformatie": "cf:transformatie",
+    "objectId": "generiek:lokaleIdentificator",
+    "naamruimte": { "@id": "generiek:naamruimte", "@type": "xsd:anyURI" },
+    "versieId": "generiek:versieIdentificator",
+    "attributen": {
+      "@id": "cf:attribuut",
+      "@container": "@set",
+      "@context": {
+        "naam": "@type",
+        "oudeWaarde": "cf:oudeWaarde",
+        "nieuweWaarde": "cf:nieuweWaarde",
+        "foutieveWaarde": "cf:foutieveWaarde",
+        "status": {
+          "@id": "adres:Adres.status",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" },
+            "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
+          }
+        },
+        "heeftStraatnaam": {
+          "@id": "adres:heeftStraatnaam",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" },
+            "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
+          }
+        },
+        "heeftGemeentenaam": {
+          "@id": "adres:heeftGemeentenaam",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" },
+            "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
+          }
+        },
+        "heeftPostinfo": {
+          "@id": "adres:heeftPostinfo",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" },
+            "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
+          }
+        },
+        "positie.methode": {
+          "@id": "generiek:methode",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" },
+            "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
+          }
+        },
+        "positie.specificatie": {
+          "@id": "generiek:specificatie",
+          "@context": {
+            "oudeWaarde": { "@id": "cf:oudeWaarde", "@type": "@id" },
+            "nieuweWaarde": { "@id": "cf:nieuweWaarde", "@type": "@id" },
+            "foutieveWaarde": { "@id": "cf:foutieveWaarde", "@type": "@id" }
+          }
+        },
+        "huisnummer": "adres:huisnummer",
+        "busnummer": "adres:busnummer",
+        "officieelToegekend": "adres:officieelToegekend",
+        "positie.geometrie": "locn:geometry"
+      }
+    },
+    "gml": { "@id": "geo:asGML", "@type": "geo:gmlLiteral" },
+    "Punt": "sf:Point",
+    "Polygoon": "sf:Polygon"
+  }
+}

@@ -1,6 +1,6 @@
 @prefix tree: <https://w3id.org/tree#> .
 @prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
-@prefix view: <http://localhost:8080/adresversies/> .
+@prefix view: <http://localhost:8080/perceel-versions/> .
 
 # A paginated view without fragmentation, so the members can be read back (ldio/compare.js).
 view:paged tree:viewDescription [

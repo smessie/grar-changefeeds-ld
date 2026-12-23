@@ -1,0 +1,16 @@
+@prefix ldes:    <https://w3id.org/ldes#> .
+@prefix tree:    <https://w3id.org/tree#> .
+@prefix sh:      <http://www.w3.org/ns/shacl#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix prov:    <http://www.w3.org/ns/prov#> .
+@prefix server:  <http://localhost:8080/> .
+@prefix gemeente-versions:  <http://localhost:8080/gemeente-versions/> .
+
+# Version ingestion: the pipeline sends version objects with GRAR's own time (ldes:createVersions false).
+server:gemeente-versions a ldes:EventStream ;
+    ldes:timestampPath dcterms:created ;
+    ldes:versionOfPath dcterms:isVersionOf ;
+    ldes:createVersions false ;
+    tree:shape gemeente-versions:shape .
+
+ gemeente-versions:shape a sh:NodeShape .

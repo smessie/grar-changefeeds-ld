@@ -1,0 +1,111 @@
+PREFIX rdf:                  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX adres:                <https://data.vlaanderen.be/ns/adres#>
+PREFIX gebouw:               <https://data.vlaanderen.be/ns/gebouw#>
+PREFIX gebouw-implementatie: <https://implementatie.data.vlaanderen.be/ns/grar/gebouw#>
+PREFIX generiek:             <https://data.vlaanderen.be/ns/generiek#>
+PREFIX locn:                 <http://www.w3.org/ns/locn#>
+PREFIX dcterms:              <http://purl.org/dc/terms/>
+PREFIX prov:                 <http://www.w3.org/ns/prov#>
+PREFIX as:                   <https://www.w3.org/ns/activitystreams#>
+PREFIX ce:                   <https://w3id.org/cloudevents#>
+PREFIX xsd:                  <http://www.w3.org/2001/XMLSchema#>
+PREFIX sf:                   <http://www.opengis.net/ont/sf#>
+PREFIX geo:                  <http://www.opengis.net/ont/geosparql#>
+PREFIX adms:                 <http://www.w3.org/ns/adms#>
+
+# Step 2 of 2. The member IRI is made per event (version IRI + "/" + CloudEvent id). GRAR gives several events of one
+# object the same versieId (it has second precision), so the version IRI alone is not unique, and the LDES Server
+# ignores a member whose subject it already has (HTTP 200, "Duplicate members detected").
+# Blank nodes made here (BNODE()) are new for every result row, so the identifier is made in the branch that has
+# exactly one row per version. The position node is the anchor that step 1 put in the data, and the points are blank
+# nodes from the data: both keep their identity in every row.
+CONSTRUCT {
+  ?member rdf:type ?type ;
+     as:formerType ?formerType ;
+     as:deleted ?deleted ;
+     dcterms:isVersionOf ?object ;
+     dcterms:created ?time ;
+     adms:identifier ?identificator ;
+     ce:id ?eventId ;
+     ?eenheidPredicate ?eenheidValue ;
+     adres:positie ?positie .
+  ?positie rdf:type generiek:GeografischePositie ;
+           ?positiePredicate ?positieValue .
+  ?punt ?puntPredicate ?puntValue .
+  ?identificator rdf:type adms:Identifier ;
+                 generiek:gestructureerdeIdentificator ?gestructureerdeIdentificator .
+  ?gestructureerdeIdentificator rdf:type generiek:GestructureerdeIdentificator ;
+                                generiek:naamruimte ?naamruimte ;
+                                generiek:lokaleIdentificator ?objectId ;
+                                generiek:versieIdentificator ?versieId .
+}
+WHERE {
+  ?v dcterms:isVersionOf ?object ;
+     prov:generatedAtTime ?time ;
+     generiek:versieIdentificator ?versieId ;
+     generiek:lokaleIdentificator ?objectId ;
+     ce:id ?eventId .
+  # The namespace is the object IRI without its last segment (object IRI = namespace + "/" + object id).
+  BIND(REPLACE(STR(?object), "/[^/]*$", "") AS ?naamruimte)
+  BIND(IRI(CONCAT(STR(?v), "/", ENCODE_FOR_URI(STR(?eventId)))) AS ?member)
+  OPTIONAL {
+    ?v rdf:type as:Tombstone ;
+       as:deleted ?deleted .
+    BIND(gebouw:Gebouweenheid AS ?formerType)
+  }
+  BIND(IF(BOUND(?deleted), as:Tombstone, gebouw:Gebouweenheid) AS ?type)
+  {
+    # Attributes on the Gebouweenheid: the context already uses the final predicates, so they are copied as they are.
+    VALUES (?eenheidPredicate ?kind) {
+      (gebouw:Gebouweenheid.status                "iri")
+      (gebouw:functie                             "iri")
+      (dcterms:isPartOf                           "iri")
+      (gebouw-implementatie:afwijkingVastgesteld  "boolean")
+    }
+    ?v ?eenheidPredicate ?eenheidValue .
+    FILTER(
+      (?kind = "boolean" && isLiteral(?eenheidValue) && DATATYPE(?eenheidValue) = xsd:boolean) ||
+      (?kind = "iri"     && isIRI(?eenheidValue)
+                         && REGEX(STR(?eenheidValue), "^https?://[^<>\"{}|^`\\\\\\s]+$"))
+    )
+  }
+  UNION
+  {
+    # The assigned addresses: GRAR sends them as strings. An http(s) IRI is used as it is; an address id (digits)
+    # becomes the Adres IRI. Anything else is left out.
+    ?v gebouw-implementatie:toegekendAdres ?adres .
+    BIND(gebouw-implementatie:toegekendAdres AS ?eenheidPredicate)
+    BIND(IF(REGEX(STR(?adres), "^https?://[^<>\"{}|^`\\\\\\s]+$"), IRI(STR(?adres)),
+         IF(REGEX(STR(?adres), "^[0-9]+$"),
+            IRI(CONCAT("https://data.vlaanderen.be/id/adres/", STR(?adres))), ?unbound))
+         AS ?eenheidValue)
+  }
+  UNION
+  {
+    # Method and specification, on the position node (the anchor).
+    VALUES ?positiePredicate { generiek:methode generiek:specificatie }
+    ?v ?positiePredicate ?positieValue ;
+       <urn:x-grar-changefeeds-ld:positie> ?positie .
+    FILTER(isIRI(?positieValue) && REGEX(STR(?positieValue), "^https?://[^<>\"{}|^`\\\\\\s]+$"))
+  }
+  UNION
+  {
+    # Every point (one sf:Point with exactly one geo:asGML literal): linked from the position node and copied as it is.
+    ?v locn:geometry ?punt ;
+       <urn:x-grar-changefeeds-ld:positie> ?positie .
+    FILTER(isBlank(?punt) && EXISTS { ?punt rdf:type sf:Point }
+           && NOT EXISTS { ?punt geo:asGML ?g1, ?g2 FILTER(!sameTerm(?g1, ?g2)) }
+           && EXISTS { ?punt geo:asGML ?gml FILTER(isLiteral(?gml) && DATATYPE(?gml) = geo:gmlLiteral) })
+    ?punt ?puntPredicate ?puntValue .
+    BIND(locn:geometry AS ?positiePredicate)
+    BIND(?punt AS ?positieValue)
+  }
+  UNION
+  {
+    # The identifier: one row per version. This branch also keeps a version without attributes (e.g. a tombstone).
+    # ?v is matched again because a UNION branch is evaluated before it is joined with the patterns above.
+    ?v dcterms:isVersionOf ?object .
+    BIND(BNODE() AS ?identificator)
+    BIND(BNODE() AS ?gestructureerdeIdentificator)
+  }
+}

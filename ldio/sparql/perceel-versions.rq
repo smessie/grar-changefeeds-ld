@@ -1,0 +1,76 @@
+PREFIX rdf:                   <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX perceel:               <https://data.vlaanderen.be/ns/perceel#>
+PREFIX perceel-implementatie: <https://implementatie.data.vlaanderen.be/ns/grar/perceel#>
+PREFIX gebouw-implementatie:  <https://implementatie.data.vlaanderen.be/ns/grar/gebouw#>
+PREFIX generiek:              <https://data.vlaanderen.be/ns/generiek#>
+PREFIX dcterms:               <http://purl.org/dc/terms/>
+PREFIX prov:                  <http://www.w3.org/ns/prov#>
+PREFIX as:                    <https://www.w3.org/ns/activitystreams#>
+PREFIX ce:                    <https://w3id.org/cloudevents#>
+PREFIX xsd:                   <http://www.w3.org/2001/XMLSchema#>
+PREFIX adms:                  <http://www.w3.org/ns/adms#>
+
+# One step (no anchor needed): a KadastraalPlanperceel has no nested nodes besides the identifier.
+# The member IRI is made per event (version IRI + "/" + CloudEvent id). GRAR gives several events of one object the
+# same versieId (it has second precision), so the version IRI alone is not unique, and the LDES Server ignores a
+# member whose subject it already has (HTTP 200, "Duplicate members detected").
+# Blank nodes made here (BNODE()) are new for every result row, so the identifier is made in the branch that has
+# exactly one row per version.
+CONSTRUCT {
+  ?member rdf:type ?type ;
+     as:formerType ?formerType ;
+     as:deleted ?deleted ;
+     dcterms:isVersionOf ?object ;
+     dcterms:created ?time ;
+     adms:identifier ?identificator ;
+     ce:id ?eventId ;
+     ?perceelPredicate ?perceelValue .
+  ?identificator rdf:type adms:Identifier ;
+                 generiek:gestructureerdeIdentificator ?gestructureerdeIdentificator .
+  ?gestructureerdeIdentificator rdf:type generiek:GestructureerdeIdentificator ;
+                                generiek:naamruimte ?naamruimte ;
+                                generiek:lokaleIdentificator ?objectId ;
+                                generiek:versieIdentificator ?versieId .
+}
+WHERE {
+  ?v dcterms:isVersionOf ?object ;
+     prov:generatedAtTime ?time ;
+     generiek:versieIdentificator ?versieId ;
+     generiek:lokaleIdentificator ?objectId ;
+     ce:id ?eventId .
+  # The namespace is the object IRI without its last segment (object IRI = namespace + "/" + object id). GRAR writes
+  # the "/" of a CaPaKey as "-" (11001B0001-00A000), so the last segment is the whole object id.
+  BIND(REPLACE(STR(?object), "/[^/]*$", "") AS ?naamruimte)
+  BIND(IRI(CONCAT(STR(?v), "/", ENCODE_FOR_URI(STR(?eventId)))) AS ?member)
+  OPTIONAL {
+    ?v rdf:type as:Tombstone ;
+       as:deleted ?deleted .
+    BIND(perceel:KadastraalPlanperceel AS ?formerType)
+  }
+  BIND(IF(BOUND(?deleted), as:Tombstone, perceel:KadastraalPlanperceel) AS ?type)
+  {
+    # The status, copied as it is.
+    ?v perceel-implementatie:status ?perceelValue .
+    FILTER(isIRI(?perceelValue) && REGEX(STR(?perceelValue), "^https?://[^<>\"{}|^`\\\\\\s]+$"))
+    BIND(perceel-implementatie:status AS ?perceelPredicate)
+  }
+  UNION
+  {
+    # The assigned addresses: the schema only says "string". An http(s) IRI is used as it is; an address id
+    # (digits) becomes the Adres IRI. Anything else is left out.
+    ?v gebouw-implementatie:toegekendAdres ?adres .
+    BIND(gebouw-implementatie:toegekendAdres AS ?perceelPredicate)
+    BIND(IF(REGEX(STR(?adres), "^https?://[^<>\"{}|^`\\\\\\s]+$"), IRI(STR(?adres)),
+         IF(REGEX(STR(?adres), "^[0-9]+$"),
+            IRI(CONCAT("https://data.vlaanderen.be/id/adres/", STR(?adres))), ?unbound))
+         AS ?perceelValue)
+  }
+  UNION
+  {
+    # The identifier: one row per version. This branch also keeps a version without attributes (e.g. a tombstone).
+    # ?v is matched again because a UNION branch is evaluated before it is joined with the patterns above.
+    ?v dcterms:isVersionOf ?object .
+    BIND(BNODE() AS ?identificator)
+    BIND(BNODE() AS ?gestructureerdeIdentificator)
+  }
+}

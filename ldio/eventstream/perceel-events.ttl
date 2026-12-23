@@ -1,0 +1,14 @@
+@prefix ldes:    <https://w3id.org/ldes#> .
+@prefix tree:    <https://w3id.org/tree#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix sh:      <http://www.w3.org/ns/shacl#> .
+@prefix server:  <http://localhost:8080/> .
+@prefix perceel-events:  <http://localhost:8080/perceel-events/> .
+
+server:perceel-events a ldes:EventStream ;
+    ldes:timestampPath dcterms:created;
+    ldes:versionOfPath dcterms:isVersionOf;
+    ldes:createVersions false;
+    tree:shape perceel-events:shape .
+
+perceel-events:shape a sh:NodeShape .
