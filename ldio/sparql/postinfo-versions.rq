@@ -9,18 +9,18 @@ PREFIX ce:                  <https://w3id.org/cloudevents#>
 PREFIX xsd:                 <http://www.w3.org/2001/XMLSchema#>
 PREFIX adms:                <http://www.w3.org/ns/adms#>
 
-# The member IRI is made per event (version IRI + "/" + CloudEvent id). GRAR gives several events of one object the
-# same versieId (e.g. registered, realized and each added postnaam), so the version IRI alone is not unique, and the
-# LDES Server ignores a member whose subject it already has (HTTP 200, "Duplicate members detected"): only the first,
-# still incomplete version would be kept.
+# The version IRI is also the member IRI. It ends with the CloudEvent id (event-id-in-version-iri in the pipeline):
+# GRAR gives several events of one object the same versieId (e.g. every event of an imported postinfo object), and the
+# LDES Server ignores a member whose subject it already has (HTTP 200, "Duplicate members detected").
 # Blank nodes made here (BNODE()) are new for every result row. So the identifier, with all the triples
 # that point at it, is made in the branch that has exactly one row per version.
 CONSTRUCT {
-  ?member rdf:type ?type ;
+  ?v rdf:type ?type ;
      as:formerType ?formerType ;
      as:deleted ?deleted ;
      dcterms:isVersionOf ?object ;
      dcterms:created ?time ;
+     prov:wasRevisionOf ?correctedVersion ;
      adms:identifier ?identificator ;
      ce:id ?eventId ;
      ?postinfoPredicate ?postinfoValue .
@@ -39,7 +39,7 @@ WHERE {
      ce:id ?eventId .
   # The namespace is the object IRI without its last segment (object IRI = namespace + "/" + object id).
   BIND(REPLACE(STR(?object), "/[^/]*$", "") AS ?naamruimte)
-  BIND(IRI(CONCAT(STR(?v), "/", ENCODE_FOR_URI(STR(?eventId)))) AS ?member)
+  OPTIONAL { ?v prov:wasRevisionOf ?correctedVersion . }
   OPTIONAL {
     ?v rdf:type as:Tombstone ;
        as:deleted ?deleted .

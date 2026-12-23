@@ -152,13 +152,13 @@ test('straatnaam transform: each of naarIds becomes a cf:naarId IRI', async () =
   assert.strictEqual(pairs(res, 'nisCodes').length, 2);
 });
 
-test('adres transform: transformaties become nodes with a vanId and naarId IRI each', async () => {
+test('adres transform: transformaties become cf:transformatie nodes with a vanId and naarId IRI each', async () => {
   const res = await payloadToQuads(transformEvent('adres', {
     transformaties: [{ vanId: ID + 'adres/26', naarId: ID + 'adres/27' }, { vanId: ID + 'adres/27', naarId: ID + 'adres/30' }],
     nisCodes: ['44021'],
   }));
   assert.deepStrictEqual(res.dropped, []);
-  const nodes = pairs(res, 'transformaties');
+  const nodes = pairs(res, 'transformatie');
   assert.strictEqual(nodes.length, 2);
   const pair = (node) => ['vanId', 'naarId'].map((p) => res.quads.find((q) => q.subject.equals(node) && q.predicate.value === CF + p).object.value);
   assert.deepStrictEqual(nodes.map(pair).sort(), [[ID + 'adres/26', ID + 'adres/27'], [ID + 'adres/27', ID + 'adres/30']]);

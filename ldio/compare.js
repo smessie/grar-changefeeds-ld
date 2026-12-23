@@ -27,10 +27,6 @@ export const INTENDED = [
     predicate: CF + 'basisregisterseventtype',
     why: 'GRAR extension attribute of the envelope; the generic components carry no logic or data from it',
   },
-  {
-    predicate: PROV + 'wasRevisionOf',
-    why: 'sparql/adres-versions.rq does not copy the link from a content correction to the corrected version',
-  },
 ];
 
 // Predicates that the pipeline writes differently than the prototype.
@@ -42,19 +38,24 @@ const RENAMED = new Map([
 const IDENTIFIER_PARTS = new Set(['naamruimte', 'lokaleIdentificator', 'versieIdentificator'].map((n) => GENERIEK + n));
 
 // Rewrites golden members (prototype) to the member shape of sparql/adres-versions.rq: the member IRI ends with the
-// CloudEvent id, the identifier parts are on an adms:identifier node, and some predicates are renamed.
+// CloudEvent id (also in a prov:wasRevisionOf link), the identifier parts are on an adms:identifier node, and some
+// predicates are renamed.
 export function toPipelineShape(members) {
   const { namedNode, blankNode, quad } = DataFactory;
+  const memberIri = (iri) => {
+    const eventId = members.get(iri)?.find((q) => q.subject.value === iri && q.predicate.value === CE_ID)?.object.value;
+    if (eventId === undefined) throw new Error(`golden member ${iri} is missing or has no ce:id`);
+    return namedNode(`${iri}/${encodeURIComponent(eventId)}`);
+  };
   const out = new Map();
   for (const [iri, quads] of members) {
-    const eventId = quads.find((q) => q.subject.value === iri && q.predicate.value === CE_ID)?.object.value;
-    if (eventId === undefined) throw new Error(`golden member ${iri} has no ce:id`);
-    const member = namedNode(`${iri}/${encodeURIComponent(eventId)}`);
+    const member = memberIri(iri);
     const identifier = blankNode();
     const structured = blankNode();
     const rewritten = quads.map((q) => {
       const onMember = q.subject.value === iri;
       if (onMember && IDENTIFIER_PARTS.has(q.predicate.value)) return quad(structured, q.predicate, q.object);
+      if (onMember && q.predicate.value === PROV + 'wasRevisionOf') return quad(member, q.predicate, memberIri(q.object.value));
       const predicate = RENAMED.has(q.predicate.value) ? namedNode(RENAMED.get(q.predicate.value)) : q.predicate;
       return quad(onMember ? member : q.subject, predicate, q.object);
     });

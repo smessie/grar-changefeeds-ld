@@ -94,3 +94,14 @@ _:a <http://www.w3.org/ns/locn#geometry> "g" .
   assert.deepEqual(unexpected, []);
   assert.throws(() => toPipelineShape(member(BASE)), /no ce:id/);
 });
+
+test('toPipelineShape links a correction to the corrected member, with its event id', () => {
+  const ID = '<https://w3id.org/cloudevents#id>';
+  const REVISION = 'http://www.w3.org/ns/prov#wasRevisionOf';
+  const W = 'https://example.org/thing/1/v2';
+  const golden = membersOf(parse(`<${V}> ${ID} "7" .\n<${W}> ${ID} "8" .\n<${W}> <${REVISION}> <${V}> .\n`), [V, W]);
+  const link = toPipelineShape(golden).get(`${W}/8`).find((q) => q.predicate.value === REVISION);
+  assert.equal(link.object.value, `${V}/7`);
+  golden.delete(V);
+  assert.throws(() => toPipelineShape(golden), /is missing or has no ce:id/);
+});

@@ -11,15 +11,16 @@ PREFIX sf:       <http://www.opengis.net/ont/sf#>
 PREFIX geo:      <http://www.opengis.net/ont/geosparql#>
 PREFIX adms:     <http://www.w3.org/ns/adms#>
 
-# The member IRI is made per event (version IRI + "/" + CloudEvent id). GRAR can give several events of one object
-# the same versieId, so the version IRI alone is not unique, and the LDES Server ignores a member whose subject it
-# already has (HTTP 200, "Duplicate members detected"): only the first, still incomplete version would be kept.
+# The version IRI is also the member IRI. It ends with the CloudEvent id (event-id-in-version-iri in the pipeline):
+# GRAR gives several events of one object the same versieId (e.g. every event of an imported postinfo object), and the
+# LDES Server ignores a member whose subject it already has (HTTP 200, "Duplicate members detected").
 CONSTRUCT {
-  ?member rdf:type ?type ;
+  ?v rdf:type ?type ;
      as:formerType ?formerType ;
      as:deleted ?deleted ;
      dcterms:isVersionOf ?object ;
      dcterms:created ?time ;
+     prov:wasRevisionOf ?correctedVersion ;
      adms:identifier ?identificator ;
      ce:id ?eventId ;
      ?addressPredicate ?addressValue ;
@@ -42,7 +43,7 @@ WHERE {
      ce:id ?eventId .
   # The namespace is the object IRI without its last segment (object IRI = namespace + "/" + object id).
   BIND(REPLACE(STR(?object), "/[^/]*$", "") AS ?naamruimte)
-  BIND(IRI(CONCAT(STR(?v), "/", ENCODE_FOR_URI(STR(?eventId)))) AS ?member)
+  OPTIONAL { ?v prov:wasRevisionOf ?correctedVersion . }
   OPTIONAL {
     ?v rdf:type as:Tombstone ;
        as:deleted ?deleted .

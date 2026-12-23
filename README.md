@@ -90,7 +90,7 @@ Transform events (a readdressing, a street rename, a municipal merger) have thei
 |---|---|---|
 | `gemeente-transform.json` | `vanId`, `naarId` | `cf:vanId`, `cf:naarId` (IRIs) |
 | `straatnaam-transform.json` | `vanId`, `naarIds` (list), `nisCodes` | `cf:vanId`, one `cf:naarId` per item |
-| `adres-transform.json` | `transformaties` (list of `{vanId, naarId}`), `nisCodes` | one `cf:transformaties` node per pair, with `cf:vanId` and `cf:naarId` |
+| `adres-transform.json` | `transformaties` (list of `{vanId, naarId}`), `nisCodes` | one `cf:transformatie` node per pair, with `cf:vanId` and `cf:naarId` |
 
 An event's `dataschema` names the environment it came from, so the default config maps every schema twice: under
 `docs.basisregisters.staging-vlaanderen.be` and under `docs.basisregisters.vlaanderen.be` (production).
@@ -521,8 +521,10 @@ adres, gebouw, gebouweenheid and gemeente a first query, `sparql/<object>-versio
 blank node for the position, geometry or name. It is needed because a CONSTRUCT template blank node (and `BNODE(...)`) is
 new for every solution: one query gave one position node per attribute.
 
-The member IRI is `{naamruimte}/{objectId}/{versieId}/{event id}`. The event id is there because several events of one
-object can have the same `versieId`, and the LDES Server ignores a member whose IRI it already has.
+The member IRI is `{naamruimte}/{objectId}/{versieId}/{eventId}`, where `{eventId}` is the `id` of the CloudEvent.
+`Ldio:ChangeEventVersionCreator` makes it (`event-id-in-version-iri: true`). The event id is there because several events of one object can have the same `versieId`, and the LDES Server ignores a member
+whose IRI it already has. In the first five pages of the staging `postinfo` feed (500 events, 107 objects, read on 23/12/2026)
+all events of an object share both the `versieId` and the event time.
 
 **Check.** `ldio/compare.js` reads every page of the `adres-versions` view and compares each member with the golden member of
 the prototype up to blank node labels (RDF canonicalisation). The golden members are first rewritten to the member shape of
@@ -533,20 +535,22 @@ the `locn:` namespace. The script also checks that the blank nodes of a member a
 
 - `cf:basisregisterseventtype` is not produced: it is a GRAR envelope extension, and the generic components carry
   nothing from it;
-- `prov:wasRevisionOf` is not produced: `sparql/adres-versions.rq` does not copy the link from a content correction to the
-  corrected version, although `Ldio:ChangeEventVersionCreator` gives it;
 - the golden file's event stream description and `tree:member` triples are not member content (the LDES Server
   publishes its own).
 
-Result on 23/12/2026 (LDI `feat/cloudevents-change-feeds` @ e789f4aa), with the member comparison of `compare.js` on the
+A content correction links to the member it corrects with `prov:wasRevisionOf`, from `corrigeert.time` (the `versieId`) and
+`corrigeert.id` (the event id).
+
+Result on 23/12/2026 (LDI `feat/cloudevents-change-feeds` @ 07992347), with the member comparison of `compare.js` on the
 output of the pipeline (no LDES Server in between): `adres-events` (1 member), `staging-adres-200357-history` (31),
-`staging-adressen-pagina-59190` (50), `adres-tombstone` (3) and `adres-corrections` (7) all equal the golden members, with
-only the intended differences above. The 31 members of `staging-adres-200357-history` were also loaded into an LDES Server
+`staging-adressen-pagina-59190` (50), `adres-tombstone` (3) and `adres-corrections` (7) equal the golden members, with only
+the intended differences above and one more: event 8006 corrects a version and reuses its `versieId`. The prototype then uses
+the event time as `versieId`; the pipeline keeps the `versieId`, as the event id already makes the IRI unique. The 31 members of `staging-adres-200357-history` were also loaded into an LDES Server
 4.2.3, where `node ldio/compare.js` exits 0. For `adres-corrections` the pipeline also mapped the fixture's test schema
 `https://example.test/schemas/adres-correctie.json` to `contexts/adres-versions.jsonld` (a copy of the pipeline, not
 committed). The other six feed B pipelines and all feed A pipelines were run with synthetic events that follow the published
 schemas (a create, an update and a delete each); an LDES Server set up with `init-ldes-server.sh` accepted their members.
-They were not run on the real feeds.
+They were not run on the real feeds, except `postinfo`: its first 500 staging events gave 500 members.
 
 **Replay rate (measured on 9/12/2026 with the address feed B pipeline only, not tuned).** Proxy simulator on the staging `adressen` feed from page 1, the stack above on
 Docker Desktop for Mac, state in Postgres, rate read from LDIO's cursor every 30 s. The 10-minute limit came before

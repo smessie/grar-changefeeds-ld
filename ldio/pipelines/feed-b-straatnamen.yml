@@ -31,6 +31,8 @@ transformers:
       payload-contexts.1.context: /ldio/contexts/straatnaam-versions.jsonld
   - name: Ldio:ChangeEventVersionCreator
     config:
+      # several events of one object can have the same versieId
+      event-id-in-version-iri: true
       state: postgres
       keep-state: true
       postgres:

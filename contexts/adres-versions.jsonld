@@ -22,6 +22,7 @@
     "naarId": { "@id": "cf:naarId", "@type": "@id" },
     "naarIds": { "@id": "cf:naarId", "@type": "@id", "@container": "@set" },
     "transformatie": "cf:transformatie",
+    "transformaties": { "@id": "cf:transformatie", "@container": "@set" },
     "objectId": "generiek:lokaleIdentificator",
     "naamruimte": { "@id": "generiek:naamruimte", "@type": "xsd:anyURI" },
     "versieId": "generiek:versieIdentificator",

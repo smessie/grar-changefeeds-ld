@@ -11,17 +11,18 @@ PREFIX xsd:                   <http://www.w3.org/2001/XMLSchema#>
 PREFIX adms:                  <http://www.w3.org/ns/adms#>
 
 # One step (no anchor needed): a KadastraalPlanperceel has no nested nodes besides the identifier.
-# The member IRI is made per event (version IRI + "/" + CloudEvent id). GRAR gives several events of one object the
-# same versieId (it has second precision), so the version IRI alone is not unique, and the LDES Server ignores a
-# member whose subject it already has (HTTP 200, "Duplicate members detected").
+# The version IRI is also the member IRI. It ends with the CloudEvent id (event-id-in-version-iri in the pipeline):
+# GRAR gives several events of one object the same versieId (e.g. every event of an imported postinfo object), and the
+# LDES Server ignores a member whose subject it already has (HTTP 200, "Duplicate members detected").
 # Blank nodes made here (BNODE()) are new for every result row, so the identifier is made in the branch that has
 # exactly one row per version.
 CONSTRUCT {
-  ?member rdf:type ?type ;
+  ?v rdf:type ?type ;
      as:formerType ?formerType ;
      as:deleted ?deleted ;
      dcterms:isVersionOf ?object ;
      dcterms:created ?time ;
+     prov:wasRevisionOf ?correctedVersion ;
      adms:identifier ?identificator ;
      ce:id ?eventId ;
      ?perceelPredicate ?perceelValue .
@@ -41,7 +42,7 @@ WHERE {
   # The namespace is the object IRI without its last segment (object IRI = namespace + "/" + object id). GRAR writes
   # the "/" of a CaPaKey as "-" (11001B0001-00A000), so the last segment is the whole object id.
   BIND(REPLACE(STR(?object), "/[^/]*$", "") AS ?naamruimte)
-  BIND(IRI(CONCAT(STR(?v), "/", ENCODE_FOR_URI(STR(?eventId)))) AS ?member)
+  OPTIONAL { ?v prov:wasRevisionOf ?correctedVersion . }
   OPTIONAL {
     ?v rdf:type as:Tombstone ;
        as:deleted ?deleted .

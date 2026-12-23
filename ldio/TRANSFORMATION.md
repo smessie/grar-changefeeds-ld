@@ -89,10 +89,12 @@ attribute becomes a node typed with the OSLO predicate it stands for, and the ty
 The version creator keeps the current attributes of every object in Postgres. The event type gives the kind
 (`create`, `update`, `delete`, `transform`, or a `correction.*`). A create sets the attributes, an update first checks
 every `oudeWaarde` against the stored state (a mismatch is logged) and then replaces those attributes, and a delete
-becomes a tombstone. The result is the whole object after the event, on a version IRI `{naamruimte}/{objectId}/{versieId}`:
+becomes a tombstone. The result is the whole object after the event, on a version IRI
+`{naamruimte}/{objectId}/{versieId}/{eventId}`, where `{eventId}` is the `id` of the CloudEvent. It is there (`event-id-in-version-iri: true`) because several events
+of one object can have the same `versieId`:
 
 ```turtle
-<https://data.vlaanderen.be/id/adres/31321111/2026-11-26T16:39:37+01:00>
+<https://data.vlaanderen.be/id/adres/31321111/2026-11-26T16:39:37+01:00/5920028>
     dcterms:isVersionOf <https://data.vlaanderen.be/id/adres/31321111> ;
     prov:generatedAtTime "2026-11-26T16:39:37.7557262+01:00"^^xsd:dateTime ;
     generiek:versieIdentificator "2026-11-26T16:39:37+01:00" ;
@@ -111,14 +113,14 @@ becomes a tombstone. The result is the whole object after the event, on a versio
 
 A later update on this address, say only `status` → `inGebruik`, gives a new version with **all** of the attributes
 above and the new status, on the IRI with the new `versieId`. A content correction also gets `prov:wasRevisionOf` the
-version it corrects; the queries of step 4 do not copy that link to the member.
+version it corrects; the queries of step 4 copy that link.
 
 ## 4. The OSLO address version (step 4, the member)
 
 The attributes already have their OSLO predicates. Two SPARQL CONSTRUCT steps make the member from the version: it is typed
 `adres:Adres`, method, specification and geometries go on one `adres:positie` node (the first query adds that node), and the
 identifier parts go on an `adms:identifier` node. Every value is checked against its value kind first. The member IRI is the
-version IRI plus the event id, because several events of one address can have the same `versieId`. This is the member the
+version IRI. This is the member the
 LDES Server receives:
 
 ```turtle

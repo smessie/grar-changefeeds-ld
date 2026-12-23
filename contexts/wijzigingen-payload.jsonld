@@ -22,7 +22,7 @@
     "naarId": { "@id": "cf:naarId", "@type": "@id" },
     "naarIds": { "@id": "cf:naarId", "@type": "@id", "@container": "@set" },
     "transformatie": "cf:transformatie",
-    "transformaties": { "@id": "cf:transformaties", "@container": "@set" },
+    "transformaties": { "@id": "cf:transformatie", "@container": "@set" },
     "attributen": {
       "@id": "cf:attribuut",
       "@container": "@set",
